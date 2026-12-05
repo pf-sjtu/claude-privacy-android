@@ -52,7 +52,20 @@ public final class PrivacyLog implements AutoCloseable {
         SIFT_RADIO("Sift · SIM 或运营商", "序列化"),
         SIFT_BUILD("Sift · 型号或构建信息", "序列化"),
         SIFT_ADDRESSES("Sift · 本地接口地址", "序列化"),
-        SIFT_APPS("Sift · 可见应用", "序列化");
+        SIFT_APPS("Sift · 可见应用", "序列化"),
+        SIFT_BATCH("Sift 上传批次", "上传批次序列化"),
+        SIFT_BATCH_ID("Sift 批次 · Android ID", "上传批次序列化"),
+        SIFT_BATCH_RADIO("Sift 批次 · SIM 或运营商", "上传批次序列化"),
+        SIFT_BATCH_BUILD("Sift 批次 · 型号或构建信息", "上传批次序列化"),
+        SIFT_BATCH_ADDRESSES("Sift 批次 · 本地接口地址", "上传批次序列化"),
+        SIFT_BATCH_APPS("Sift 批次 · 可见应用", "上传批次序列化"),
+        SIFT_BATCH_APPS_EMPTY("Sift 批次 · 未填充应用列表", "上传批次序列化"),
+        FIREBASE_INSTALL("Firebase 安装服务", "TLS 尝试"),
+        FIREBASE_PUSH("Firebase 推送注册服务", "TLS 尝试"),
+        FID_CREATE("Firebase 安装注册路由", "URL 构造"),
+        FID_REFRESH("Firebase 安装凭据刷新路由", "URL 构造"),
+        FCM_TOPIC("Firebase 推送主题路由", "URL 构造"),
+        FCM_TOKEN("Firebase Messaging 取令牌", "SDK 调用");
 
         private final String label;
         private final String layer;
@@ -124,10 +137,17 @@ public final class PrivacyLog implements AutoCloseable {
         if (kind == Kind.UPDATE) return "Claude 已更新，请复测观察点和防护入口。";
         if (kind == Kind.COVERAGE) return "至少一个运行时观察点无法安装；该路径的覆盖待复测。";
         if (result == Outcome.BLOCKED && (kind == Kind.SENTRY || kind == Kind.SEGMENT
-                || kind == Kind.FIREBASE || kind == Kind.FIRST_PARTY_REQUEST
+                || kind == Kind.FIREBASE || kind == Kind.FIREBASE_INSTALL || kind == Kind.FIREBASE_PUSH
+                || kind == Kind.FIRST_PARTY_REQUEST
                 || kind == Kind.SEGMENT_REQUEST)) return "精确匹配的连接或请求被本机拒绝。";
         if ("TLS 尝试".equals(kind.layer())) return "已知主机的握手尝试；发送状态和接收端内容未核验。";
-        if ("序列化".equals(kind.layer())) return "Sift 序列化时该字段非空；未记录值，尚不能证明发送或到达。";
+        if ("序列化".equals(kind.layer())) return "Sift 单条事件序列化时字段非空。这个阶段也用于本地去重。";
+        if (kind == Kind.SIFT_BATCH_APPS_EMPTY) return "这次核对的设备条目没有非空应用列表；不能推广到其他批次。";
+        if ("上传批次序列化".equals(kind.layer())) return "在 Sift 外层上传批次序列化期间观察到。未记录值，也未核验是否发出或到达。";
+        if (kind == Kind.FID_CREATE || kind == Kind.FID_REFRESH || kind == Kind.FCM_TOPIC) {
+            return "观察到精确的 Firebase 路由构造；未记录标识，也未核验发出或绑定。";
+        }
+        if (kind == Kind.FCM_TOKEN) return "应用调用 SDK 获取令牌。可能命中现有缓存，未读取或记录令牌值。";
         if ("请求提交".equals(kind.layer())) return "已匹配请求链入口；未记录请求正文，接收侧结果未知。";
         if (kind == Kind.DIAGNOSTIC && result == Outcome.OBSERVED) return "指定诊断主机的握手尝试；本模块未在此处拒绝。";
         if (kind == Kind.DIAGNOSTIC && result == Outcome.BLOCKED) return "指定诊断连接被本机规则拒绝。";

@@ -15,13 +15,19 @@ final class GuardSettings {
     static final String SEGMENT = "segment";
     static final String FIRST_PARTY = "first_party_events";
     static final String FIREBASE = "firebase_registrations";
+    static final String FIREBASE_INSTALL = "firebase_install";
+    static final String FIREBASE_PUSH = "firebase_push";
     static final String CHECK_ONLY = "check_only";
     static final String REJECT_CAPTURE = "reject_capture";
 
     private GuardSettings() {}
 
     static boolean get(Context context, String key) {
-        return preferences(context).getBoolean(key, !FIREBASE.equals(key));
+        SharedPreferences prefs = preferences(context);
+        if (FIREBASE_INSTALL.equals(key) || FIREBASE_PUSH.equals(key)) {
+            return prefs.getBoolean(key, prefs.getBoolean(FIREBASE, false));
+        }
+        return prefs.getBoolean(key, !FIREBASE.equals(key));
     }
 
     static boolean set(Context context, String key, boolean value) {

@@ -82,6 +82,9 @@ public final class GuardEntry implements IXposedHookLoadPackage {
                         java.net.URL url = (java.net.URL) p.thisObject;
                         if (!p.hasThrowable() && isFirstPartyEvent(url.getHost(), url.getPath())) {
                             observe("FIRST_PARTY_EVENT");
+                        } else if (!p.hasThrowable()) {
+                            String kind = VerifiedNetwork.firebaseUrlKind(url.getProtocol(), url.getHost(), url.getPath());
+                            if (kind != null) observe(kind);
                         }
                     }
                 }), "event route");
@@ -303,8 +306,8 @@ public final class GuardEntry implements IXposedHookLoadPackage {
             case "a.claude.ai": return "SEGMENT";
             case DATADOG: return "DIAGNOSTIC";
             case "o1158394.ingest.us.sentry.io": return "SENTRY";
-            case "firebaseinstallations.googleapis.com":
-            case "fcmregistrations.googleapis.com": return "FIREBASE";
+            case "firebaseinstallations.googleapis.com": return "FIREBASE_INSTALL";
+            case "fcmregistrations.googleapis.com": return "FIREBASE_PUSH";
             case "claude.ai": return "FIRST_PARTY";
             default: return null;
         }
@@ -322,7 +325,7 @@ public final class GuardEntry implements IXposedHookLoadPackage {
             try {
                 Bundle config = context.getContentResolver().call(
                         GuardProvider.URI, "configuration", null, null);
-                if (config != null) return config.getBoolean(key, !GuardSettings.FIREBASE.equals(key));
+                if (config != null) return config.getBoolean(key, GuardSettings.DATADOG.equals(key));
             } catch (RuntimeException unavailable) {
                 // Preserve the established Datadog denial during companion updates.
             }
@@ -334,7 +337,7 @@ public final class GuardEntry implements IXposedHookLoadPackage {
         if (GuardSettings.DATADOG.equals(rule)) {
             diagnosticDenied(method);
         } else {
-            String kind = GuardSettings.FIREBASE.equals(rule) ? "FIREBASE" : rule.toUpperCase(java.util.Locale.ROOT);
+            String kind = rule.toUpperCase(java.util.Locale.ROOT);
             block(kind);
         }
     }

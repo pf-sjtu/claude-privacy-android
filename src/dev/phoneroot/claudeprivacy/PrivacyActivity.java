@@ -318,8 +318,12 @@ public final class PrivacyActivity extends Activity {
                 value -> changeSetting(GuardSettings.SEGMENT, Kind.SEGMENT, value));
         addToggle(diag, "第一方事件阻断", "仅当前核验版本的行为事件 POST 路由。", GuardSettings.get(this, GuardSettings.FIRST_PARTY),
                 value -> changeSetting(GuardSettings.FIRST_PARTY, Kind.FIRST_PARTY_REQUEST, value));
-        addToggle(diag, "Firebase 新连接阻断", "不撤销已有推送绑定；可能影响推送。", GuardSettings.get(this, GuardSettings.FIREBASE),
-                value -> changeSetting(GuardSettings.FIREBASE, Kind.FIREBASE, value));
+        addToggle(diag, "Firebase 安装服务阻断", "仅控制 Claude 主进程访问安装服务，可能影响依赖安装实例的功能。",
+                GuardSettings.get(this, GuardSettings.FIREBASE_INSTALL),
+                value -> changeSetting(GuardSettings.FIREBASE_INSTALL, Kind.FIREBASE_INSTALL, value));
+        addToggle(diag, "Firebase 推送注册阻断", "仅控制 Claude 主进程访问注册服务。现有绑定和系统推送仍由系统管理。",
+                GuardSettings.get(this, GuardSettings.FIREBASE_PUSH),
+                value -> changeSetting(GuardSettings.FIREBASE_PUSH, Kind.FIREBASE_PUSH, value));
         body.addView(diag);
         body.addView(cardText("账号、共享和连接器在 Claude 内管理。使用同一云端账号仍可关联已提交内容。"));
     }

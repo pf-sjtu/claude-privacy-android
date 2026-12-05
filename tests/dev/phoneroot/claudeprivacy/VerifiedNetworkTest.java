@@ -17,6 +17,21 @@ public final class VerifiedNetworkTest {
         check(VerifiedNetwork.hostRule("api3.siftscience.com") == null);
         check(VerifiedNetwork.hostRule("mtalk.google.com") == null);
         check(VerifiedNetwork.hostRule("claude.ai") == null);
+        check(GuardSettings.FIREBASE_INSTALL.equals(
+                VerifiedNetwork.hostRule("firebaseinstallations.googleapis.com")));
+        check(GuardSettings.FIREBASE_PUSH.equals(
+                VerifiedNetwork.hostRule("fcmregistrations.googleapis.com")));
+        check("FID_CREATE".equals(VerifiedNetwork.firebaseUrlKind("https",
+                "firebaseinstallations.googleapis.com", "/v1/projects/example/installations")));
+        check("FID_REFRESH".equals(VerifiedNetwork.firebaseUrlKind("https",
+                "firebaseinstallations.googleapis.com",
+                "/v1/projects/example/installations/example/authTokens:generate")));
+        check("FCM_TOPIC".equals(VerifiedNetwork.firebaseUrlKind("https", "fcmregistrations.googleapis.com",
+                "/v1/projects/example/registrations/example/topicSubscriptions/example")));
+        check(VerifiedNetwork.firebaseUrlKind("https", "mtalk.google.com",
+                "/v1/projects/example/installations") == null);
+        check(VerifiedNetwork.requestKind("https", "POST", "a.claude.ai", "/v1/b") != null);
+        check(VerifiedNetwork.requestKind("https", "POST", "a-cdn.claude.ai", "/v1/b") == null);
         System.out.println("Exact request boundaries and retained risk verification passed.");
     }
 
