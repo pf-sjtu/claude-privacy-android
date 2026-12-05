@@ -483,6 +483,9 @@ public final class PrivacyActivity extends Activity {
         addToggle(toggles, "视频附件", "允许重新编码后的支持格式。遇到不支持的编码或处理失败会取消交付。",
                 GuardSettings.get(this, GuardSettings.VIDEO),
                 value -> changeSetting(GuardSettings.VIDEO, Kind.VIDEO, value));
+        addToggle(toggles, "移除视频音轨", "用于隐藏语音和环境声音。开启后需重新处理旧的带声暂存视频，画面仍会上传。",
+                GuardSettings.get(this, GuardSettings.VIDEO_MUTE),
+                value -> changeSetting(GuardSettings.VIDEO_MUTE, Kind.VIDEO_MUTED, value));
         addToggle(toggles, "文档附件", "PDF 重建为页面图像，DOCX 仅提取正文为文本。可见内容及纯文本中的敏感信息仍保留。",
                 GuardSettings.get(this, GuardSettings.DOCUMENT),
                 value -> changeSetting(GuardSettings.DOCUMENT, Kind.MEDIA_ACCESS, value));

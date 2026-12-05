@@ -92,7 +92,7 @@ public final class PrivatePickerActivity extends Activity {
         String[] alternatives = getIntent().getStringArrayExtra(Intent.EXTRA_MIME_TYPES);
         for (Uri uri : attachments) {
             String type = getContentResolver().getType(uri);
-            if (type == null || !GuardSettings.get(this, attachmentSwitch(type))) return false;
+            if (!allowsHandoff(uri, type)) return false;
             if (accepted != null && !ClipDescription.compareMimeTypes(type, accepted)) return false;
             if (alternatives != null && alternatives.length > 0) {
                 boolean match = false;
@@ -103,6 +103,12 @@ public final class PrivatePickerActivity extends Activity {
             }
         }
         return true;
+    }
+
+    private boolean allowsHandoff(Uri uri, String type) {
+        return type != null && GuardSettings.get(this, attachmentSwitch(type))
+                && (!type.startsWith("video/") || !GuardSettings.get(this, GuardSettings.VIDEO_MUTE)
+                    || AttachmentFiles.isMutedVideo(uri.getLastPathSegment()));
     }
 
     private static String attachmentSwitch(String mime) {
@@ -264,6 +270,13 @@ public final class PrivatePickerActivity extends Activity {
                         render("未能暂存附件", "请重新分享文件再试一次。", false);
                     }
                 } else {
+                    for (Uri uri : clean) {
+                        if (allowsHandoff(uri, getContentResolver().getType(uri))) continue;
+                        AttachmentProvider.eraseJob(completedJob);
+                        working = false;
+                        showSources("附件选项已改变，请按当前设置重新处理文件。");
+                        return;
+                    }
                     deliver(clean);
                 }
             });
@@ -297,6 +310,9 @@ public final class PrivatePickerActivity extends Activity {
             throws IOException {
         byte[] head = readHead(input);
         PrivacyLog.Kind kind = mediaKind(mime, head);
+        if (kind == PrivacyLog.Kind.VIDEO && GuardSettings.get(this, GuardSettings.VIDEO_MUTE)) {
+            kind = PrivacyLog.Kind.VIDEO_MUTED;
+        }
         String name;
         File generated;
         try {
@@ -307,10 +323,11 @@ public final class PrivatePickerActivity extends Activity {
                     generated = photo.file;
                     name = "Photo-" + index + ("image/png".equals(photo.mimeType) ? ".png" : ".jpg");
                     break;
-                case VIDEO:
+                case VIDEO: case VIDEO_MUTED:
                     enforce(GuardSettings.VIDEO);
-                    generated = VideoSanitizer.sanitize(this, source, job);
-                    name = "Video-" + index + ".mp4";
+                    boolean removeAudio = kind == PrivacyLog.Kind.VIDEO_MUTED;
+                    generated = VideoSanitizer.sanitize(this, source, job, removeAudio);
+                    name = (removeAudio ? "SilentVideo-" : "Video-") + index + ".mp4";
                     break;
                 default:
                     enforce(GuardSettings.DOCUMENT);

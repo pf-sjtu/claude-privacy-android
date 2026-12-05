@@ -32,6 +32,7 @@ public final class PrivacyLog implements AutoCloseable {
         HEALTH("健康", "Android"),
         PHOTO("照片净化", "文件交接"),
         VIDEO("视频净化", "文件交接"),
+        VIDEO_MUTED("视频音轨移除", "文件交接"),
         DIAGNOSTIC("诊断连接", "Claude 进程"),
         MODULE("模块", "Claude 进程"),
         UPDATE("Claude 版本变化", "版本检查"),
@@ -149,7 +150,8 @@ public final class PrivacyLog implements AutoCloseable {
     }
 
     public static Status status(Kind kind, Outcome result) {
-        if (result == Outcome.BLOCKED || ((kind == Kind.PHOTO || kind == Kind.VIDEO || kind == Kind.DOCUMENT)
+        if (result == Outcome.BLOCKED || ((kind == Kind.PHOTO || kind == Kind.VIDEO
+                || kind == Kind.VIDEO_MUTED || kind == Kind.DOCUMENT)
                 && result == Outcome.SUCCEEDED)) return Status.HANDLED;
         if (result == Outcome.OBSERVED) {
             switch (kind) {
@@ -162,7 +164,7 @@ public final class PrivacyLog implements AutoCloseable {
             }
         }
         if (kind == Kind.COVERAGE || kind == Kind.DOCUMENT
-                || (result == Outcome.FAILED && (kind == Kind.PHOTO || kind == Kind.VIDEO
+                || (result == Outcome.FAILED && (kind == Kind.PHOTO || kind == Kind.VIDEO || kind == Kind.VIDEO_MUTED
                     || kind == Kind.MEDIA_ACCESS))) return Status.RISK;
         if (result == Outcome.CHANGED || result == Outcome.OBSERVED) return Status.REVIEW;
         return Status.INFO;
@@ -207,6 +209,8 @@ public final class PrivacyLog implements AutoCloseable {
         if (kind == Kind.DIAGNOSTIC && result == Outcome.OBSERVED) return "指定诊断主机的握手尝试；本模块未在此处拒绝。";
         if (kind == Kind.DIAGNOSTIC && result == Outcome.BLOCKED) return "指定诊断连接被本机规则拒绝。";
         if ((kind == Kind.PHOTO || kind == Kind.VIDEO) && result == Outcome.SUCCEEDED) return "已生成净化副本；画面和声音中的信息仍保留。";
+        if (kind == Kind.VIDEO_MUTED && result == Outcome.SUCCEEDED)
+            return "副本的视频轨道已重新编码，已验证无音轨。画面中可见的信息仍保留。";
         if (result == Outcome.FAILED && status(kind, result) == Status.RISK) return "处理未完成；该流程取消交付。";
         return "";
     }

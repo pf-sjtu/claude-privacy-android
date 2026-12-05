@@ -9,6 +9,8 @@ import android.content.ContextWrapper;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.pdf.PdfRenderer;
+import android.media.MediaExtractor;
+import android.media.MediaFormat;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.ParcelFileDescriptor;
@@ -79,7 +81,8 @@ public final class DeviceMediaProbe extends Instrumentation {
             java.lang.reflect.Method config = settings.getDeclaredMethod("config", Context.class);
             config.setAccessible(true);
             Bundle wire = (Bundle) config.invoke(null, target);
-            String[] keys = {"datadog", "sentry", "segment", "first_party_events", "firebase_install", "firebase_push"};
+            String[] keys = {"datadog", "sentry", "segment", "first_party_events",
+                    "firebase_install", "firebase_push", "push_binding"};
             for (String key : keys) {
                 if (!wire.containsKey(key)) throw new IOException("Missing wire key: " + key);
                 result.putBoolean(key, wire.getBoolean(key));
@@ -269,8 +272,33 @@ public final class DeviceMediaProbe extends Instrumentation {
     }
 
     private void runVideo(File directory) throws ReflectiveOperationException, IOException {
-        File video = VideoSanitizer.sanitize(fixtureContext(directory), Uri.parse(FIXTURES + "video"), directory);
+        Context fixture = fixtureContext(directory);
+        Uri input = Uri.parse(FIXTURES + "video");
+        File video = VideoSanitizer.sanitize(fixture, input, directory);
+        verifyVideoTracks(video, 1);
         save(video, new File(directory, "clean-video.mp4"));
+        File muted = VideoSanitizer.sanitize(fixture, input, directory, true);
+        verifyVideoTracks(muted, 0);
+        save(muted, new File(directory, "clean-silent-video.mp4"));
+    }
+
+    private static void verifyVideoTracks(File file, int expectedAudio) throws IOException {
+        MediaExtractor extractor = new MediaExtractor();
+        try {
+            extractor.setDataSource(file.getPath());
+            int pictures = 0;
+            int audio = 0;
+            for (int index = 0; index < extractor.getTrackCount(); index++) {
+                String mime = extractor.getTrackFormat(index).getString(MediaFormat.KEY_MIME);
+                if ("video/avc".equals(mime)) pictures++;
+                if ("audio/mp4a-latm".equals(mime)) audio++;
+            }
+            if (pictures != 1 || audio != expectedAudio || extractor.getTrackCount() != 1 + expectedAudio) {
+                throw new IOException("Unexpected reconstructed video tracks");
+            }
+        } finally {
+            extractor.release();
+        }
     }
 
     private Context fixtureContext(File directory) throws ReflectiveOperationException {

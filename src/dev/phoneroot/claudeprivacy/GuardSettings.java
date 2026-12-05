@@ -9,6 +9,7 @@ final class GuardSettings {
     static final String OWN = "dev.phoneroot.claudeprivacy";
     static final String PHOTO = "photo";
     static final String VIDEO = "video";
+    static final String VIDEO_MUTE = "video_mute";
     static final String DOCUMENT = "document";
     static final String DATADOG = "datadog";
     static final String SENTRY = "sentry";
@@ -35,7 +36,8 @@ final class GuardSettings {
     }
 
     static boolean defaultEnabled(String key) {
-        return !FIREBASE.equals(key) && !FIREBASE_INSTALL.equals(key) && !FIREBASE_PUSH.equals(key)
+        return !VIDEO_MUTE.equals(key)
+                && !FIREBASE.equals(key) && !FIREBASE_INSTALL.equals(key) && !FIREBASE_PUSH.equals(key)
                 && !PUSH_BINDING.equals(key);
     }
 

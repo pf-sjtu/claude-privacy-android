@@ -6,6 +6,10 @@ import java.util.List;
 
 public final class AttachmentFilesTest {
     public static void main(String[] args) throws Exception {
+        check(AttachmentFiles.validCopy("SilentVideo-1.mp4"), "verified silent video is distributable");
+        check(AttachmentFiles.validCopy("Video-1.mp4"), "old attachments remain readable");
+        check(!AttachmentFiles.isMutedVideo("Video-1.mp4"), "old naming cannot bypass the mute policy");
+        check(!AttachmentFiles.validCopy("SilentVideo-1.jpg"), "silent video requires an MP4 name");
         File root = Files.createTempDirectory(new File(args[0]).toPath(), "expiry-test-").toFile();
         File delivered = new File(root, "00000000000000000000000000000001");
         File pending = new File(root, "00000000000000000000000000000002");

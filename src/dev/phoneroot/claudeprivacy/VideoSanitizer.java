@@ -42,6 +42,10 @@ public final class VideoSanitizer {
     private VideoSanitizer() {}
 
     public static File sanitize(Context context, Uri input, File directory) throws IOException {
+        return sanitize(context, input, directory, false);
+    }
+
+    public static File sanitize(Context context, Uri input, File directory, boolean removeAudio) throws IOException {
         if (input == null || !"content".equals(input.getScheme()) || !directory.isDirectory()) {
             throw new IOException("请选择 Android 文件选择器提供的视频。");
         }
@@ -52,7 +56,7 @@ public final class VideoSanitizer {
             source = File.createTempFile("video-source-", ".tmp", directory);
             copySource(context, input, source, deadline);
             checkInputTransform(source);
-            Tracks inputTracks = inspect(source);
+            Tracks inputTracks = inspect(source, removeAudio);
             videoPackets = File.createTempFile("video-frames-", ".tmp", directory);
             Encoded video = encode(source, inputTracks.video, videoPackets, deadline);
             Encoded audio = null;
@@ -63,7 +67,8 @@ public final class VideoSanitizer {
             result = File.createTempFile("attachment-", ".mp4", directory);
             mux(result, video, audio, inputTracks.rotation, deadline);
             scrubOutput(result);
-            Tracks outputTracks = inspect(result);
+            // Inspect all output tracks even when input audio was excluded.
+            Tracks outputTracks = inspect(result, false);
             if (outputTracks.rotation != inputTracks.rotation
                     || outputTracks.video.width != inputTracks.video.width
                     || outputTracks.video.height != inputTracks.video.height
@@ -104,7 +109,7 @@ public final class VideoSanitizer {
         }
     }
 
-    private static Tracks inspect(File source) throws IOException {
+    private static Tracks inspect(File source, boolean removeAudio) throws IOException {
         MediaExtractor reader = new MediaExtractor();
         MediaMetadataRetriever metadata = new MediaMetadataRetriever();
         try {
@@ -119,6 +124,7 @@ public final class VideoSanitizer {
             for (int index = 0; index < reader.getTrackCount(); index++) {
                 MediaFormat f = reader.getTrackFormat(index);
                 String mime = f.getString(MediaFormat.KEY_MIME);
+                if (removeAudio && mime != null && mime.startsWith("audio/")) continue;
                 long duration = f.containsKey(MediaFormat.KEY_DURATION)
                         ? f.getLong(MediaFormat.KEY_DURATION) : -1;
                 if (duration <= 0 || duration > MAX_DURATION_US + 150_000) {

@@ -18,6 +18,9 @@ public final class PrivacyLogTest {
                 "' OR 1 = 1 --"), "Search only matches fixed labels and names");
         check(PrivacyLog.status(PrivacyLog.Kind.PHOTO, PrivacyLog.Outcome.SUCCEEDED)
                 == PrivacyLog.Status.HANDLED, "Sanitized media is handled");
+        check(PrivacyLog.status(PrivacyLog.Kind.VIDEO_MUTED, PrivacyLog.Outcome.SUCCEEDED)
+                == PrivacyLog.Status.HANDLED, "Successfully muted video is handled");
+        check(!GuardSettings.defaultEnabled(GuardSettings.VIDEO_MUTE), "Existing sound behavior stays the default");
         check(PrivacyLog.status(PrivacyLog.Kind.ANDROID_ID, PrivacyLog.Outcome.OBSERVED)
                 == PrivacyLog.Status.REVIEW, "API observation is not a leak finding");
         check(PrivacyLog.status(PrivacyLog.Kind.SIFT_SDK_HTTP_2XX, PrivacyLog.Outcome.OBSERVED)

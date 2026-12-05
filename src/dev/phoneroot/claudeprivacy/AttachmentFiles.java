@@ -20,7 +20,12 @@ final class AttachmentFiles {
     }
 
     static boolean validCopy(String name) {
-        return name.matches("(Photo|Video|Document)-[1-8]\\.(jpg|png|mp4|pdf|txt|csv|json|html|docx)");
+        return name != null && (isMutedVideo(name)
+                || name.matches("(Photo|Video|Document)-[1-8]\\.(jpg|png|mp4|pdf|txt|csv|json|html|docx)"));
+    }
+
+    static boolean isMutedVideo(String name) {
+        return name != null && name.matches("SilentVideo-[1-8]\\.mp4");
     }
 
     static boolean readable(File job, File file, long now) {
