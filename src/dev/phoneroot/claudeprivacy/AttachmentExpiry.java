@@ -5,12 +5,11 @@ import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
-import android.os.SystemClock;
 
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** One inexact alarm for the next local attachment deadline. */
+/** One alarm for the next local attachment deadline. */
 public final class AttachmentExpiry extends BroadcastReceiver {
     private static final String EXPIRE = "dev.phoneroot.claudeprivacy.EXPIRE_ATTACHMENTS";
     private static final ExecutorService WORKER = Executors.newSingleThreadExecutor();
@@ -44,9 +43,11 @@ public final class AttachmentExpiry extends BroadcastReceiver {
         } else {
             PendingIntent pending = PendingIntent.getBroadcast(context, 0, intent,
                     PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-            long delay = Math.max(0, next - System.currentTimeMillis());
-            alarms.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP,
-                    SystemClock.elapsedRealtime() + delay, pending);
+            if (android.os.Build.VERSION.SDK_INT <= 30) {
+                alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, pending);
+            } else {
+                alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, pending);
+            }
         }
     }
 }
