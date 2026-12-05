@@ -381,6 +381,10 @@ public final class PrivacyActivity extends Activity {
                 "仅在已验证的 WebView 版本生效。开启、关闭或更换时区后，请重开 Claude。",
                 GuardSettings.get(this, GuardSettings.WEB_TIME_ZONE),
                 value -> changeSetting(GuardSettings.WEB_TIME_ZONE, Kind.WEB_TIME_ZONE_SETTING, value));
+        addToggle(card, "小组件使用统一偏好",
+                "给小组件脚本提供美式英语、标准字号、美制、华氏和 12 小时制。布局尺寸和时区照常提供。",
+                GuardSettings.get(this, GuardSettings.WIDGET_ENVIRONMENT),
+                value -> changeSetting(GuardSettings.WIDGET_ENVIRONMENT, Kind.WIDGET_ENVIRONMENT_SETTING, value));
         timeZoneFeedback = text("", 14, SECONDARY, false);
         timeZoneFeedback.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         timeZoneFeedback.setVisibility(View.GONE);

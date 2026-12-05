@@ -51,6 +51,9 @@ public final class PrivacyLog implements AutoCloseable {
         WEB_TIME_ZONE_SETTING("调整内嵌网页时区", "本机设置"),
         WEB_TIME_ZONE_APPLIED("内嵌网页时区已发送给 WebView", "渲染器更新"),
         WEB_TIME_ZONE_UNAVAILABLE("内嵌网页时区未能应用", "渲染器更新"),
+        WIDGET_ENVIRONMENT_SETTING("调整小组件环境偏好", "本机设置"),
+        WIDGET_ENVIRONMENT_APPLIED("已替换小组件的环境偏好", "小组件参数"),
+        WIDGET_ENVIRONMENT_UNAVAILABLE("小组件的环境偏好未能替换", "小组件参数"),
         CALENDAR_TIME_SETTING("调整本机日历时区转换", "本机设置"),
         CALENDAR_TIME_READ("日历搜索结果已按所选时区显示", "工具结果"),
         CALENDAR_TIME_INPUT("新建日历时间已按所选时区解释", "工具输入"),
@@ -272,7 +275,8 @@ public final class PrivacyLog implements AutoCloseable {
         if (kind == Kind.USER_TIME_ZONE_APPLIED || kind == Kind.USER_TIME_ZONE_PHONE) return Status.INFO;
         if (kind == Kind.CHAT_TIME_ZONE_APPLIED || kind == Kind.CHAT_TIME_ZONE_PHONE) return Status.INFO;
         if (kind == Kind.APP_TIME_ZONE_SOURCE || kind == Kind.WEB_TIME_ZONE_SETTING
-                || kind == Kind.WEB_TIME_ZONE_APPLIED) return Status.INFO;
+                || kind == Kind.WEB_TIME_ZONE_APPLIED || kind == Kind.WIDGET_ENVIRONMENT_SETTING
+                || kind == Kind.WIDGET_ENVIRONMENT_APPLIED) return Status.INFO;
         if (kind == Kind.CALENDAR_TIME_READ || kind == Kind.CALENDAR_TIME_INPUT
                 || kind == Kind.CALENDAR_TIME_WRITE || kind == Kind.CALENDAR_TIME_SETTING) return Status.INFO;
         if (result == Outcome.OBSERVED
@@ -330,6 +334,7 @@ public final class PrivacyLog implements AutoCloseable {
         if (kind == Kind.CHAT_TIME_ZONE_APPLIED) return "聊天请求已编码所选时区。此记录不代表服务端只采用这一个时间来源。";
         if (kind == Kind.APP_TIME_ZONE_SOURCE) return "应用内时钟读取已返回所选时区或当前偏移，系统时区未改变。";
         if (kind == Kind.WEB_TIME_ZONE_APPLIED) return "模块已调用 WebView 的时区更新入口。";
+        if (kind == Kind.WIDGET_ENVIRONMENT_APPLIED) return "小组件参数已使用统一语言、字号和单位。";
         if (kind == Kind.CALENDAR_TIME_READ) return "已转换定时事件的显示，事件原时刻保持。";
         if (kind == Kind.CALENDAR_TIME_INPUT) return "新建单次事件的当地时间已换算成带偏移的时刻。";
         if (kind == Kind.CALENDAR_TIME_WRITE) return "模块已调整写入前的时区参数，日历是否保存仍由 Android 和 Claude 决定。";

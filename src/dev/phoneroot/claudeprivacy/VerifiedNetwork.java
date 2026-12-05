@@ -106,6 +106,7 @@ final class VerifiedNetwork {
         guard.safeHook(Point.CALENDAR_TIME_READ, () -> CalendarTimeZone.installRead(loader, guard));
         guard.safeHook(Point.CALENDAR_TIME_WRITE, () -> CalendarTimeZone.installWrite(loader, guard));
         guard.safeHook(Point.WEB_TIME_ZONE, () -> ChromiumTimeZone.install(guard));
+        guard.safeHook(Point.WIDGET_ENVIRONMENT, () -> WidgetEnvironment.install(loader, guard));
         guard.safeHook(Point.DEVICE_APP_SEARCH, () -> hookOptionalDeviceRead(loader, guard,
                 "j85.l", "C", GuardSettings.DEVICE_APP_SEARCH, "DEVICE_APP_SEARCH",
                 Collections.emptyList(), String.class));

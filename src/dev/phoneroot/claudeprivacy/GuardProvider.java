@@ -102,6 +102,7 @@ public final class GuardProvider extends ContentProvider {
             case APP_TIME_ZONE_SOURCE: case CHAT_TIME_ZONE_UNCONFIRMED:
             case CALENDAR_TIME_READ: case CALENDAR_TIME_INPUT: case CALENDAR_TIME_WRITE:
             case CALENDAR_TIME_AMBIGUOUS: case WEB_TIME_ZONE_APPLIED: case WEB_TIME_ZONE_UNAVAILABLE:
+            case WIDGET_ENVIRONMENT_APPLIED: case WIDGET_ENVIRONMENT_UNAVAILABLE:
                 return outcome == PrivacyLog.Outcome.OBSERVED;
             case SENTRY: case SEGMENT: case FIREBASE: case FIREBASE_INSTALL: case FIREBASE_PUSH:
             case DEVICE_APP_SEARCH: case DEVICE_APP_USAGE:
