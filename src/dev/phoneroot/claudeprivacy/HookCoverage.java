@@ -8,7 +8,7 @@ import android.os.Bundle;
 final class HookCoverage {
     private static final String STORE = "hook_coverage";
     private static final int REVISION = 1;
-    static final int MODULE_VERSION = 22;
+    static final int MODULE_VERSION = 24;
 
     enum Point {
         LIFECYCLE("启动与前后台"),
@@ -35,7 +35,8 @@ final class HookCoverage {
         FCM_TOKEN("Firebase 取令牌与缓存", true),
         PUSH_BINDING("Claude 组织绑定构造与序列化", true),
         PUSH_RESPONSE("Claude 绑定协议回执", true),
-        PUSH_DELIVERY("Claude 推送接收与令牌更新", true);
+        PUSH_DELIVERY("Claude 推送接收与令牌更新", true),
+        FIRST_PARTY_BATCH("第一方批次字段与压缩体", true);
 
         final String label;
         final boolean versionSpecific;

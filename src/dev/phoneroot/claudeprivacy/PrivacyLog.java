@@ -49,6 +49,23 @@ public final class PrivacyLog implements AutoCloseable {
         FIRST_PARTY_EVENT("第一方事件路由", "URL 构造"),
         DOCUMENT("文档内部元数据", "文件交接"),
         FIRST_PARTY_REQUEST("第一方行为事件", "请求提交"),
+        FP_BATCH("第一方事件批次", "第一方批次字段"),
+        FP_PRODUCT("第一方产品分析", "第一方批次字段"),
+        FP_METRIC("第一方健康度量", "第一方批次字段"),
+        FP_EXPERIMENT("第一方实验事件", "第一方批次字段"),
+        FP_FEATURE("第一方功能评估", "第一方批次字段"),
+        FP_LAYOUT("第一方窗口布局", "第一方批次字段"),
+        FP_ACCOUNT("第一方批次 · 账号标识", "第一方批次字段"),
+        FP_ORGANIZATION("第一方批次 · 组织标识", "第一方批次字段"),
+        FP_ANONYMOUS("第一方批次 · 匿名标识", "第一方批次字段"),
+        FP_SESSION("第一方批次 · 会话标识", "第一方批次字段"),
+        FP_CONVERSATION("第一方批次 · 对话标识", "第一方批次字段"),
+        FP_DEVICE("第一方批次 · 设备标识", "第一方批次字段"),
+        FP_MODEL("第一方批次 · 设备型号", "第一方批次字段"),
+        FP_PROPERTIES("第一方批次 · 产品分析属性", "第一方批次字段"),
+        FP_EXPERIMENT_UNIT("第一方批次 · 实验分组标识", "第一方批次字段"),
+        FP_SCAN_LIMIT("第一方批次 · 字段扫描达到上限", "第一方批次字段"),
+        FP_EVENT_UNKNOWN("第一方批次 · 事件类型未归类", "第一方批次字段"),
         SEGMENT_REQUEST("Segment 批量事件", "请求提交"),
         SIFT_REQUEST("Sift 风控事件", "请求提交"),
         SIFT_ID("Sift · Android ID", "序列化"),
@@ -171,6 +188,10 @@ public final class PrivacyLog implements AutoCloseable {
     }
 
     public static String evidence(Kind kind, Outcome result) {
+        if (isFirstPartyEvidence(kind)) {
+            if (result == Outcome.BLOCKED) return "该字段类别或事件类型所在的同一个编码请求体，被精确第一方规则在本机拒绝。";
+            return "已核验事件结构里的字段类别或事件类型进入编码后的批次。未记录字段值，未确认发送。";
+        }
         if (kind == Kind.ANDROID_ID || kind == Kind.NETWORK_INTERFACE
                 || kind == Kind.SIM || kind == Kind.APP_LIST) return "观察到 API 调用；返回值、事件字段和传输未核验。";
         if (kind == Kind.FIRST_PARTY_EVENT) return "观察到已知事件 URL 构造；负载与是否发送未核验。";
@@ -213,6 +234,10 @@ public final class PrivacyLog implements AutoCloseable {
             return "副本的视频轨道已重新编码，已验证无音轨。画面中可见的信息仍保留。";
         if (result == Outcome.FAILED && status(kind, result) == Status.RISK) return "处理未完成；该流程取消交付。";
         return "";
+    }
+
+    static boolean isFirstPartyEvidence(Kind kind) {
+        return kind.name().startsWith("FP_");
     }
 
     public static final class Entry {

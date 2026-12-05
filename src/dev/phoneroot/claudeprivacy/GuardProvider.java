@@ -62,6 +62,9 @@ public final class GuardProvider extends ContentProvider {
     }
 
     private static boolean allowed(PrivacyLog.Kind kind, PrivacyLog.Outcome outcome) {
+        if (PrivacyLog.isFirstPartyEvidence(kind)) {
+            return outcome == PrivacyLog.Outcome.OBSERVED || outcome == PrivacyLog.Outcome.BLOCKED;
+        }
         switch (kind) {
             case MODULE:
                 return outcome == PrivacyLog.Outcome.ENABLED || outcome == PrivacyLog.Outcome.FOREGROUND

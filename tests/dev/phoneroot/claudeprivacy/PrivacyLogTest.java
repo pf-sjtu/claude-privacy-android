@@ -20,6 +20,12 @@ public final class PrivacyLogTest {
                 == PrivacyLog.Status.HANDLED, "Sanitized media is handled");
         check(PrivacyLog.status(PrivacyLog.Kind.VIDEO_MUTED, PrivacyLog.Outcome.SUCCEEDED)
                 == PrivacyLog.Status.HANDLED, "Successfully muted video is handled");
+        check(PrivacyLog.isFirstPartyEvidence(PrivacyLog.Kind.FP_ACCOUNT), "Only fixed first-party fields are logged");
+        check(!PrivacyLog.isFirstPartyEvidence(PrivacyLog.Kind.FIRST_PARTY_REQUEST), "Route-level evidence stays distinct");
+        check(PrivacyLog.status(PrivacyLog.Kind.FP_CONVERSATION, PrivacyLog.Outcome.OBSERVED)
+                == PrivacyLog.Status.REVIEW, "First-party field inspection alone is not a block");
+        check(PrivacyLog.status(PrivacyLog.Kind.FP_CONVERSATION, PrivacyLog.Outcome.BLOCKED)
+                == PrivacyLog.Status.HANDLED, "Correlated field can be marked safely handled");
         check(!GuardSettings.defaultEnabled(GuardSettings.VIDEO_MUTE), "Existing sound behavior stays the default");
         check(PrivacyLog.status(PrivacyLog.Kind.ANDROID_ID, PrivacyLog.Outcome.OBSERVED)
                 == PrivacyLog.Status.REVIEW, "API observation is not a leak finding");

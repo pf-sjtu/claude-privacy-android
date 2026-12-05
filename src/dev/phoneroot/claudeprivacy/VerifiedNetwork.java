@@ -23,6 +23,9 @@ final class VerifiedNetwork {
     private static final BodyEvidence bodies = new BodyEvidence();
     private static final BodyEvidence pendingUploads = new BodyEvidence();
     private static final BodyEvidence pushExchanges = new BodyEvidence();
+    private static final BodyEvidence firstPartyBodies = new BodyEvidence();
+    private static final String FIRST_PARTY_ROUTE = "event_logging/v2/batch";
+    private static final ThreadLocal<FirstPartyFrame> firstPartyEncoding = new ThreadLocal<>();
     private static final String CHECKED_APPS = "checked_app_list";
     private static final String SIFT_ROUTE = "v3/accounts/{account}/mobile_events";
     private static final Pattern PUSH_CHANNEL_ROUTE = Pattern.compile("/api/organizations/"
@@ -76,6 +79,7 @@ final class VerifiedNetwork {
 
     static void install(ClassLoader loader, GuardEntry guard) {
         guard.safeHook(Point.REQUESTS, () -> hookChain(loader, guard));
+        guard.safeHook(Point.FIRST_PARTY_BATCH, () -> hookFirstPartyEncoding(loader, guard));
         guard.safeHook(Point.SIFT_BATCH, () -> hookOuterBatch(loader, guard));
         guard.safeHook(Point.SIFT_BODY, () -> hookBodyEncoding(loader, guard));
         guard.safeHook(Point.SIFT_UPLOAD, () -> hookSiftUpload(loader, guard));
@@ -85,6 +89,53 @@ final class VerifiedNetwork {
         guard.safeHook(Point.PUSH_DELIVERY, () -> hookPushDelivery(loader, guard));
         guard.safeHook(Point.SIFT_DEVICE, () -> hookSerializer(loader, guard, "j60.f", "j60.g"));
         guard.safeHook(Point.SIFT_APP, () -> hookSerializer(loader, guard, "j60.b", "j60.c"));
+    }
+
+    private static final class FirstPartyFrame {
+        final Object batch;
+        Set<String> categories;
+        FirstPartyFrame(Object batch) { this.batch = batch; }
+    }
+
+    private static void hookFirstPartyEncoding(ClassLoader loader, GuardEntry guard) {
+        Class<?> batch = XposedHelpers.findClass("d01.c", loader);
+        XposedHelpers.findAndHookMethod("d01.b", loader, "serialize",
+                XposedHelpers.findClass("p93.f", loader), Object.class, new XC_MethodHook() {
+                    @Override protected void afterHookedMethod(MethodHookParam call) {
+                        FirstPartyFrame frame = firstPartyEncoding.get();
+                        if (frame == null || frame.batch != call.args[1] || call.hasThrowable()) return;
+                        try {
+                            frame.categories = FirstPartyEvidence.categories(frame.batch);
+                        } catch (RuntimeException | LinkageError unsupported) {
+                            guard.observe("COVERAGE");
+                        }
+                    }
+                });
+        XposedHelpers.findAndHookMethod("i14.p", loader, "F", XposedHelpers.findClass("i14.n", loader),
+                XposedHelpers.findClass("p95.c", loader), XposedHelpers.findClass("i14.bp", loader),
+                boolean.class, new XC_MethodHook() {
+                    @Override protected void beforeHookedMethod(MethodHookParam call) {
+                        call.setObjectExtra("claudeprivacy.previous_first_party", firstPartyEncoding.get());
+                        firstPartyEncoding.remove();
+                        try {
+                            if (!FIRST_PARTY_ROUTE.equals(XposedHelpers.getObjectField(call.args[0], "C"))) return;
+                            Object model = XposedHelpers.getObjectField(call.args[2], "B");
+                            if (batch.isInstance(model)) firstPartyEncoding.set(new FirstPartyFrame(model));
+                        } catch (RuntimeException | LinkageError unsupported) {
+                            guard.observe("COVERAGE");
+                        }
+                    }
+
+                    @Override protected void afterHookedMethod(MethodHookParam call) {
+                        FirstPartyFrame frame = firstPartyEncoding.get();
+                        Object previous = call.getObjectExtra("claudeprivacy.previous_first_party");
+                        if (previous instanceof FirstPartyFrame) firstPartyEncoding.set((FirstPartyFrame) previous);
+                        else firstPartyEncoding.remove();
+                        if (frame == null || frame.categories == null || call.hasThrowable() || call.getResult() == null) return;
+                        firstPartyBodies.record(call.getResult(), frame.categories);
+                        for (String category : frame.categories) guard.observe(category);
+                    }
+                });
     }
 
     private static void hookPushExchange(ClassLoader loader, GuardEntry guard) {
@@ -187,7 +238,15 @@ final class VerifiedNetwork {
                 try {
                     Object input = call.args[0];
                     String kind = kindOf(input);
-                    List<String> fields = correlatedFields(input);
+                    String rule = requestRule(kind);
+                    boolean blocked = rule != null && guard.enabled(rule);
+                    if (blocked) call.setThrowable(new IOException("Local Claude privacy rule"));
+                    if (kind != null) guard.observe(kind);
+                    if (blocked) guard.block(kind);
+
+                    // Optional evidence must never determine whether an already matched route is refused.
+                    Object bytes = requestBytes(input);
+                    List<String> fields = bodies.fields(bytes);
                     if (fields != null) {
                         guard.observe("SIFT_BODY_LINKED");
                         if ("SIFT_REQUEST".equals(kind)) {
@@ -195,12 +254,11 @@ final class VerifiedNetwork {
                             call.setObjectExtra("claudeprivacy.sift_fields", fields);
                         }
                     }
-                    if (kind == null) return;
-                    guard.observe(kind);
-                    String rule = requestRule(kind);
-                    if (rule != null && guard.enabled(rule)) {
-                        guard.block(kind);
-                        call.setThrowable(new IOException("Local Claude privacy rule"));
+                    if (blocked && "FIRST_PARTY_REQUEST".equals(kind)) {
+                        List<String> categories = firstPartyBodies.fields(bytes);
+                        if (categories != null) {
+                            for (String category : categories) guard.block(category);
+                        }
                     }
                 } catch (RuntimeException | LinkageError unsupported) {
                     guard.observe("COVERAGE");
@@ -246,13 +304,13 @@ final class VerifiedNetwork {
         return null;
     }
 
-    private static List<String> correlatedFields(Object request) {
+    private static Object requestBytes(Object request) {
         if (!"POST".equals(XposedHelpers.getObjectField(request, "C"))) return null;
         Object body = XposedHelpers.getObjectField(request, "F");
         if (body == null) return null;
         if ("i15.m".equals(body.getClass().getName())) body = XposedHelpers.getObjectField(body, "C");
         if (body == null || !"q01.bp".equals(body.getClass().getName())) return null;
-        return bodies.fields(XposedHelpers.getObjectField(body, "D"));
+        return XposedHelpers.getObjectField(body, "D");
     }
 
     private static void hookBodyEncoding(ClassLoader loader, GuardEntry guard) {
