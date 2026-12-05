@@ -19,8 +19,13 @@ final class GuardSettings {
     static final String FIREBASE_INSTALL = "firebase_install";
     static final String FIREBASE_PUSH = "firebase_push";
     static final String PUSH_BINDING = "push_binding";
-    private static final String[] NETWORK_KEYS = {
-        DATADOG, SENTRY, SEGMENT, FIRST_PARTY, FIREBASE_INSTALL, FIREBASE_PUSH, PUSH_BINDING
+    static final String DEVICE_APP_SEARCH = "device_app_search";
+    static final String DEVICE_APP_USAGE = "device_app_usage";
+    static final String USER_TIME_ZONE = "user_time_zone";
+    static final String CALENDAR_TIME_ZONE = "calendar_time_zone";
+    private static final String[] PUBLISHED_KEYS = {
+        DATADOG, SENTRY, SEGMENT, FIRST_PARTY, FIREBASE_INSTALL, FIREBASE_PUSH, PUSH_BINDING,
+        DEVICE_APP_SEARCH, DEVICE_APP_USAGE, CALENDAR_TIME_ZONE
     };
     static final String CHECK_ONLY = "check_only";
     static final String REJECT_CAPTURE = "reject_capture";
@@ -38,11 +43,11 @@ final class GuardSettings {
     static boolean defaultEnabled(String key) {
         return !VIDEO_MUTE.equals(key)
                 && !FIREBASE.equals(key) && !FIREBASE_INSTALL.equals(key) && !FIREBASE_PUSH.equals(key)
-                && !PUSH_BINDING.equals(key);
+                && !PUSH_BINDING.equals(key) && !CALENDAR_TIME_ZONE.equals(key);
     }
 
-    static boolean isPublishedNetworkKey(String key) {
-        return java.util.Arrays.asList(NETWORK_KEYS).contains(key);
+    static boolean isPublishedKey(String key) {
+        return java.util.Arrays.asList(PUBLISHED_KEYS).contains(key);
     }
 
     static boolean set(Context context, String key, boolean value) {
@@ -51,8 +56,19 @@ final class GuardSettings {
 
     static Bundle config(Context context) {
         Bundle config = new Bundle();
-        for (String key : NETWORK_KEYS) config.putBoolean(key, get(context, key));
+        for (String key : PUBLISHED_KEYS) config.putBoolean(key, get(context, key));
+        config.putString(USER_TIME_ZONE, timeZone(context));
         return config;
+    }
+
+    static String timeZone(Context context) {
+        String id = UserTimeZone.normalize(preferences(context).getString(USER_TIME_ZONE, ""));
+        return id == null ? UserTimeZone.FOLLOW_PHONE : id;
+    }
+
+    static boolean setTimeZone(Context context, String id) {
+        String valid = UserTimeZone.normalize(id);
+        return valid != null && preferences(context).edit().putString(USER_TIME_ZONE, valid).commit();
     }
 
     private static SharedPreferences preferences(Context context) {

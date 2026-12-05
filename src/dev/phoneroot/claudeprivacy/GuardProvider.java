@@ -97,8 +97,14 @@ public final class GuardProvider extends ContentProvider {
             case SIFT_APPS_EMPTY_ARRAY: case SIFT_BATCH_APPS_EMPTY_ARRAY:
             case SIFT_HTTP_APPS_EMPTY_ARRAY: case SIFT_SDK_HTTP_APPS_EMPTY_ARRAY:
             case PDF_VIEWER_RESPONSE: case PDF_SCRIPT_RESPONSE: case PDF_SCRIPT_REQUEST:
+            case USER_TIME_ZONE_APPLIED: case USER_TIME_ZONE_PHONE:
+            case CHAT_TIME_ZONE_APPLIED: case CHAT_TIME_ZONE_PHONE:
+            case APP_TIME_ZONE_SOURCE: case CHAT_TIME_ZONE_UNCONFIRMED:
+            case CALENDAR_TIME_READ: case CALENDAR_TIME_INPUT: case CALENDAR_TIME_WRITE:
+            case CALENDAR_TIME_AMBIGUOUS:
                 return outcome == PrivacyLog.Outcome.OBSERVED;
             case SENTRY: case SEGMENT: case FIREBASE: case FIREBASE_INSTALL: case FIREBASE_PUSH:
+            case DEVICE_APP_SEARCH: case DEVICE_APP_USAGE:
             case FIRST_PARTY_REQUEST: case SEGMENT_REQUEST: case SEGMENT_WEB_REQUEST: case PUSH_BINDING_REQUEST:
                 return outcome == PrivacyLog.Outcome.OBSERVED || outcome == PrivacyLog.Outcome.BLOCKED;
             default: return false;

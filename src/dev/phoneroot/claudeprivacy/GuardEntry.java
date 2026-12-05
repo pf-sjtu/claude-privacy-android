@@ -313,17 +313,36 @@ public final class GuardEntry implements IXposedHookLoadPackage {
     }
 
     boolean enabled(String key) {
+        Bundle config = configuration();
+        return config == null ? GuardSettings.defaultEnabled(key)
+                : config.getBoolean(key, GuardSettings.defaultEnabled(key));
+    }
+
+    String configuredTimeZone() {
+        return configuredTimeZone(configuration());
+    }
+
+    String configuredCalendarZone() {
+        Bundle config = configuration();
+        return config != null && config.getBoolean(GuardSettings.CALENDAR_TIME_ZONE, false)
+                ? configuredTimeZone(config) : UserTimeZone.FOLLOW_PHONE;
+    }
+
+    private String configuredTimeZone(Bundle config) {
+        String id = UserTimeZone.normalize(config == null ? "" : config.getString(GuardSettings.USER_TIME_ZONE, ""));
+        return id == null ? UserTimeZone.FOLLOW_PHONE : id;
+    }
+
+    private Bundle configuration() {
         Context context = application;
         if (context != null) {
             try {
-                Bundle config = context.getContentResolver().call(
-                        GuardProvider.URI, "configuration", null, null);
-                if (config != null) return config.getBoolean(key, GuardSettings.defaultEnabled(key));
+                return context.getContentResolver().call(GuardProvider.URI, "configuration", null, null);
             } catch (RuntimeException unavailable) {
                 // Fall back to the documented defaults during companion updates.
             }
         }
-        return GuardSettings.defaultEnabled(key);
+        return null;
     }
 
     private void rejectConnection(String rule, String method) {

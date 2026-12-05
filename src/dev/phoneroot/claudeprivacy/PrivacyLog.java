@@ -41,6 +41,20 @@ public final class PrivacyLog implements AutoCloseable {
         NETWORK_INTERFACE("本地接口地址", "Android API"),
         SIM("SIM 国家与运营商", "Android API"),
         APP_LIST("应用列表查询", "Android API"),
+        DEVICE_APP_SEARCH("设备工具搜索本机应用", "应用读取"),
+        DEVICE_APP_USAGE("设备工具读取应用使用时间", "应用读取"),
+        USER_TIME_ZONE_SETTING("调整 Claude 用户时间时区", "本机设置"),
+        USER_TIME_ZONE_APPLIED("用户时间工具已使用所选时区", "工具结果"),
+        USER_TIME_ZONE_PHONE("用户时间工具使用手机时区", "工具结果"),
+        CHAT_TIME_ZONE_APPLIED("聊天请求已写入所选时区", "请求编码"),
+        APP_TIME_ZONE_SOURCE("Claude 读取了所选时区", "应用时钟"),
+        CALENDAR_TIME_SETTING("调整本机日历时区转换", "本机设置"),
+        CALENDAR_TIME_READ("日历搜索结果已按所选时区显示", "工具结果"),
+        CALENDAR_TIME_INPUT("新建日历时间已按所选时区解释", "工具输入"),
+        CALENDAR_TIME_WRITE("已准备所选时区的日历写入参数", "写入准备"),
+        CALENDAR_TIME_AMBIGUOUS("日历时间需要明确偏移或顺序", "工具输入"),
+        CHAT_TIME_ZONE_UNCONFIRMED("聊天请求未确认使用所选时区", "请求编码"),
+        CHAT_TIME_ZONE_PHONE("聊天请求使用原时区", "请求编码"),
         SIFT("Sift 风控", "TLS 尝试"),
         SEGMENT("Segment 分析入口", "TLS 尝试"),
         SENTRY("Sentry 诊断入口", "TLS 尝试"),
@@ -251,6 +265,12 @@ public final class PrivacyLog implements AutoCloseable {
     }
 
     public static Status status(Kind kind, Outcome result) {
+        if (kind == Kind.USER_TIME_ZONE_SETTING && result != Outcome.FAILED) return Status.INFO;
+        if (kind == Kind.USER_TIME_ZONE_APPLIED || kind == Kind.USER_TIME_ZONE_PHONE) return Status.INFO;
+        if (kind == Kind.CHAT_TIME_ZONE_APPLIED || kind == Kind.CHAT_TIME_ZONE_PHONE) return Status.INFO;
+        if (kind == Kind.APP_TIME_ZONE_SOURCE) return Status.INFO;
+        if (kind == Kind.CALENDAR_TIME_READ || kind == Kind.CALENDAR_TIME_INPUT
+                || kind == Kind.CALENDAR_TIME_WRITE || kind == Kind.CALENDAR_TIME_SETTING) return Status.INFO;
         if (result == Outcome.OBSERVED
                 && (kind == Kind.PDF_VIEWER_RESPONSE || kind.name().endsWith("_APPS_OMITTED")
                     || kind.name().endsWith("_APPS_EMPTY_ARRAY"))) return Status.INFO;
@@ -301,6 +321,22 @@ public final class PrivacyLog implements AutoCloseable {
         if (kind == Kind.DOCUMENT && result == Outcome.OBSERVED) return "旧版本文档保留原内部元数据；未核验上传。";
         if (kind == Kind.UPDATE) return "Claude 已更新，请复测观察点和防护入口。";
         if (kind == Kind.COVERAGE) return "有观察点安装失败、运行时形状不匹配或版本尚未核验。可查看覆盖面板与相关运行日志。";
+        if (kind == Kind.USER_TIME_ZONE_APPLIED) return "工具结果已按所选时区转换，保留同一时刻。日志没有保存时区或时间值。";
+        if (kind == Kind.USER_TIME_ZONE_PHONE) return "工具结果沿用 Claude 原来的时区。";
+        if (kind == Kind.CHAT_TIME_ZONE_APPLIED) return "聊天请求已编码所选时区。此记录不代表服务端只采用这一个时间来源。";
+        if (kind == Kind.APP_TIME_ZONE_SOURCE) return "应用内时钟读取已返回所选时区或当前偏移，系统时区未改变。";
+        if (kind == Kind.CALENDAR_TIME_READ) return "已转换定时事件的显示，事件原时刻保持。";
+        if (kind == Kind.CALENDAR_TIME_INPUT) return "新建单次事件的当地时间已换算成带偏移的时刻。";
+        if (kind == Kind.CALENDAR_TIME_WRITE) return "模块已调整写入前的时区参数，日历是否保存仍由 Android 和 Claude 决定。";
+        if (kind == Kind.CALENDAR_TIME_AMBIGUOUS) return "请输入明确的 UTC 偏移，并确认结束时间晚于开始时间。";
+        if (kind == Kind.CHAT_TIME_ZONE_UNCONFIRMED) return "编码器返回时，未核对到聊天对象上的所选时区。";
+        if (kind == Kind.CHAT_TIME_ZONE_PHONE) return "聊天请求沿用 Claude 原来的时区。";
+        if (kind == Kind.DEVICE_APP_SEARCH || kind == Kind.DEVICE_APP_USAGE) {
+            if (result == Outcome.BLOCKED) return "已在设备工具读取前返回无可用数据。";
+            if (result == Outcome.OBSERVED) return "设备工具进入读取方法，返回值和后续使用情况未核验。";
+            if (result == Outcome.FAILED) return "这项设置未能保存。";
+            return "已调整这项设备工具的读取限制。";
+        }
         if (kind == Kind.SEGMENT_WEB_REQUEST) return result == Outcome.BLOCKED
                 ? "模块已在本机拒绝这次网页请求。" : "网页尝试连接已知统计入口，送达情况未知。";
         if (kind == Kind.PDF_VIEWER_RESPONSE) return "预览页由 Claude 的网页组件直接提供响应。";

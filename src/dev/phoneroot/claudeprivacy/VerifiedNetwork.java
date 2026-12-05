@@ -12,6 +12,8 @@ import java.util.Set;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.time.ZoneId;
+import java.time.Instant;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Locale;
@@ -98,6 +100,16 @@ final class VerifiedNetwork {
         guard.safeHook(Point.REQUESTS, () -> hookChain(loader, guard));
         guard.safeHook(Point.SEGMENT_WEB, () -> hookSegmentWeb(loader, guard));
         guard.safeHook(Point.PDF_PREVIEW, () -> hookPdfPreview(loader, guard));
+        guard.safeHook(Point.USER_TIME_ZONE, () -> hookUserTimeZone(loader, guard));
+        guard.safeHook(Point.CHAT_TIME_ZONE, () -> hookChatTimeZone(loader, guard));
+        guard.safeHook(Point.APP_TIME_ZONE_SOURCE, () -> hookAppTimeZone(loader, guard));
+        guard.safeHook(Point.CALENDAR_TIME_READ, () -> CalendarTimeZone.installRead(loader, guard));
+        guard.safeHook(Point.CALENDAR_TIME_WRITE, () -> CalendarTimeZone.installWrite(loader, guard));
+        guard.safeHook(Point.DEVICE_APP_SEARCH, () -> hookOptionalDeviceRead(loader, guard,
+                "j85.l", "C", GuardSettings.DEVICE_APP_SEARCH, "DEVICE_APP_SEARCH",
+                Collections.emptyList(), String.class));
+        guard.safeHook(Point.DEVICE_APP_USAGE, () -> hookOptionalDeviceRead(loader, guard,
+                "j85.j", "G", GuardSettings.DEVICE_APP_USAGE, "DEVICE_APP_USAGE", null, long.class, long.class));
         guard.safeHook(Point.DATADOG_BATCH, () -> hookDatadogBatch(loader, guard));
         guard.safeHook(Point.FIRST_PARTY_BATCH, () -> hookFirstPartyEncoding(loader, guard));
         guard.safeHook(Point.SIFT_BATCH, () -> hookOuterBatch(loader, guard));
@@ -110,6 +122,94 @@ final class VerifiedNetwork {
         guard.safeHook(Point.SIFT_DEVICE, () -> hookSerializer(loader, guard, "j60.f", "j60.g"));
         guard.safeHook(Point.SIFT_APP_ENCODING, () -> hookSiftAppEncoding(loader));
         guard.safeHook(Point.SIFT_APP, () -> hookSerializer(loader, guard, "j60.b", "j60.c"));
+    }
+
+    private static void hookAppTimeZone(ClassLoader loader, GuardEntry guard) {
+        for (String clock : new String[]{"g51.b", "g51.g"}) {
+            XposedHelpers.findAndHookMethod(clock, loader, "H", new XC_MethodHook() {
+                @Override protected void beforeHookedMethod(MethodHookParam call) {
+                    String id = appClockZone(guard);
+                    if (id.isEmpty()) return;
+                    call.setResult(id);
+                    guard.observe("APP_TIME_ZONE_SOURCE");
+                }
+            });
+            XposedHelpers.findAndHookMethod(clock, loader, "C", new XC_MethodHook() {
+                @Override protected void beforeHookedMethod(MethodHookParam call) {
+                    String id = appClockZone(guard);
+                    if (id.isEmpty()) return;
+                    call.setResult(ZoneId.of(id).getRules().getOffset(Instant.now()).getTotalSeconds() / 60);
+                    guard.observe("APP_TIME_ZONE_SOURCE");
+                }
+            });
+        }
+    }
+
+    private static String appClockZone(GuardEntry guard) {
+        String id = guard.configuredTimeZone();
+        if (id.isEmpty()) return id;
+        for (StackTraceElement frame : Thread.currentThread().getStackTrace()) {
+            String owner = frame.getClassName();
+            if (owner.startsWith("j60.") || owner.startsWith("com.google.")
+                    || owner.startsWith("com.sift") || owner.startsWith("com.datadog.")
+                    || owner.startsWith("io.sentry.") || owner.startsWith("com.plaid.")
+                    || owner.equals("e22.c") || owner.equals("f97.c") || owner.equals("i31.c")
+                    || owner.equals("j94.hv") || owner.equals("j94.hx")
+                    || owner.equals("j20.b4") || (owner.startsWith("j81.") && !owner.equals("j81.bd"))) {
+                return UserTimeZone.FOLLOW_PHONE;
+            }
+        }
+        return id;
+    }
+
+    private static void hookChatTimeZone(ClassLoader loader, GuardEntry guard) {
+        Class<?> completion = XposedHelpers.findClass("c86.j", loader);
+        XposedHelpers.findAndHookMethod("c86.h", loader, "serialize", XposedHelpers.findClass("p93.f", loader),
+                Object.class, new XC_MethodHook() {
+                    @Override protected void afterHookedMethod(MethodHookParam call) {
+                        if (call.hasThrowable() || !completion.isInstance(call.args[1])) return;
+                        String id = guard.configuredTimeZone();
+                        if (id.isEmpty()) guard.observe("CHAT_TIME_ZONE_PHONE");
+                        else if (id.equals(XposedHelpers.getObjectField(call.args[1], "C"))) {
+                            guard.observe("CHAT_TIME_ZONE_APPLIED");
+                        } else {
+                            guard.observe("CHAT_TIME_ZONE_UNCONFIRMED");
+                        }
+                    }
+                });
+    }
+
+    private static void hookUserTimeZone(ClassLoader loader, GuardEntry guard) {
+        Class<?> toolResult = XposedHelpers.findClass("j94.v0", loader);
+        XposedHelpers.findAndHookMethod("j94.tz", loader, "serialize", XposedHelpers.findClass("p93.f", loader),
+                Object.class, new XC_MethodHook() {
+                    @Override protected void afterHookedMethod(MethodHookParam call) {
+                        if (call.hasThrowable() || !toolResult.isInstance(call.args[1])) return;
+                        String id = guard.configuredTimeZone();
+                        if (id.isEmpty()) guard.observe("USER_TIME_ZONE_PHONE");
+                        else if (id.equals(XposedHelpers.getObjectField(call.args[1], "D"))) {
+                            guard.observe("USER_TIME_ZONE_APPLIED");
+                        }
+                    }
+                });
+    }
+
+    private static void hookOptionalDeviceRead(ClassLoader loader, GuardEntry guard, String owner,
+                                               String method, String key, String kind, Object unavailable,
+                                               Class<?>... arguments) {
+        Object[] signature = new Object[arguments.length + 1];
+        System.arraycopy(arguments, 0, signature, 0, arguments.length);
+        signature[arguments.length] = new XC_MethodHook() {
+            @Override protected void beforeHookedMethod(MethodHookParam call) {
+                if (guard.enabled(key)) {
+                    call.setResult(unavailable);
+                    guard.block(kind);
+                } else {
+                    guard.observe(kind);
+                }
+            }
+        };
+        XposedHelpers.findAndHookMethod(owner, loader, method, signature);
     }
 
     static boolean matchesSegmentWeb(String scheme, String method, String host,

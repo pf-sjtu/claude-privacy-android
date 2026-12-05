@@ -42,7 +42,14 @@ final class HookCoverage {
         DATADOG_BATCH("Datadog 诊断内容类别", true),
         SEGMENT_WEB("内嵌网页统计请求", true),
         PDF_PREVIEW("PDF 预览加载方式", true),
-        SIFT_APP_ENCODING("风控报告的应用列表写入", true);
+        SIFT_APP_ENCODING("风控报告的应用列表写入", true),
+        DEVICE_APP_SEARCH("设备工具搜索本机应用", true),
+        DEVICE_APP_USAGE("设备工具读取应用使用时间", true),
+        USER_TIME_ZONE("Claude 用户时间工具", true),
+        CHAT_TIME_ZONE("普通聊天请求中的时区", true),
+        APP_TIME_ZONE_SOURCE("Claude 时区读取层", true),
+        CALENDAR_TIME_READ("本机日历搜索时间显示", true),
+        CALENDAR_TIME_WRITE("本机日历新建定时事件", true);
 
         final String label;
         final boolean versionSpecific;

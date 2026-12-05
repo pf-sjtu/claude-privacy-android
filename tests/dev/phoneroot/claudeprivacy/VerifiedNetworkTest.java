@@ -74,14 +74,18 @@ public final class VerifiedNetworkTest {
                 channel.replace("channels", "push/track_open")) == null);
         for (String host : new String[]{"browser-intake-us5-datadoghq.com", "o1158394.ingest.us.sentry.io",
                 "a-api.anthropic.com", "firebaseinstallations.googleapis.com", "fcmregistrations.googleapis.com"}) {
-            check(GuardSettings.isPublishedNetworkKey(VerifiedNetwork.hostRule(host)));
+            check(GuardSettings.isPublishedKey(VerifiedNetwork.hostRule(host)));
         }
-        check(GuardSettings.isPublishedNetworkKey(GuardSettings.FIRST_PARTY));
+        check(GuardSettings.isPublishedKey(GuardSettings.FIRST_PARTY));
         check(GuardSettings.defaultEnabled(GuardSettings.FIRST_PARTY));
         check(!GuardSettings.defaultEnabled(GuardSettings.FIREBASE_INSTALL));
         check(!GuardSettings.defaultEnabled(GuardSettings.FIREBASE_PUSH));
         check(!GuardSettings.defaultEnabled(GuardSettings.PUSH_BINDING));
-        check(GuardSettings.isPublishedNetworkKey(GuardSettings.PUSH_BINDING));
+        check(GuardSettings.isPublishedKey(GuardSettings.PUSH_BINDING));
+        check(GuardSettings.isPublishedKey(GuardSettings.DEVICE_APP_SEARCH));
+        check(GuardSettings.defaultEnabled(GuardSettings.DEVICE_APP_SEARCH));
+        check(GuardSettings.isPublishedKey(GuardSettings.DEVICE_APP_USAGE));
+        check(GuardSettings.defaultEnabled(GuardSettings.DEVICE_APP_USAGE));
         String sentryHost = "o1158394.ingest.us.sentry.io";
         check(SentryEvidence.matches("https", sentryHost, -1, "/api/123/envelope/"));
         check(SentryEvidence.matches("https", sentryHost, 443, "/api/123/envelope/"));

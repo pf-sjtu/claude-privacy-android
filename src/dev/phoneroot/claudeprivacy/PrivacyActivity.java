@@ -8,6 +8,7 @@ import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -19,6 +20,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
+import android.widget.FrameLayout;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
@@ -27,6 +29,8 @@ import android.widget.ScrollView;
 import android.widget.Spinner;
 import android.widget.Switch;
 import android.widget.TextView;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.WindowManager;
 
 import java.io.IOException;
 import java.text.DateFormat;
@@ -66,6 +70,8 @@ public final class PrivacyActivity extends Activity {
     private TextView logCount;
     private TextView retentionLabel;
     private Button alertButton;
+    private TextView timeZoneLabel;
+    private TextView timeZoneFeedback;
     private String status = "";
     private HookCoverage.Snapshot coverage;
     private String query = "";
@@ -159,15 +165,13 @@ public final class PrivacyActivity extends Activity {
         header.addView(text("Claude 隐私", 22, INK, true));
         root.addView(header);
 
-        LinearLayout tabs = new LinearLayout(this);
+        LinearLayout tabs = tabRow();
         tabs.setPadding(dp(16), dp(2), dp(16), dp(10));
         String[] names = {"权限", "附件", "日志"};
         for (int i = 0; i < names.length; i++) {
             final int index = i;
-            Button tab = button(names[i], page == i);
-            tab.setSelected(page == i);
-            tab.setContentDescription(names[i]);
-            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1);
+            View tab = navigationTab(names[i], page == i, i, false);
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -1, 1);
             p.setMargins(dp(3), 0, dp(3), 0);
             tabs.addView(tab, p);
             tab.setOnClickListener(v -> {
@@ -230,13 +234,14 @@ public final class PrivacyActivity extends Activity {
             body.addView(cardText("未找到 Claude，暂无可管理权限。"));
             return;
         }
-        LinearLayout tabs = new LinearLayout(this);
+        LinearLayout tabs = tabRow();
         String[] labels = {"日常功能", "敏感访问", "网络与账号"};
         for (int i = 0; i < labels.length; i++) {
             final int tier = i;
-            Button select = button(labels[i], i == permissionTier);
-            select.setSelected(i == permissionTier);
-            tabs.addView(select, new LinearLayout.LayoutParams(0, -2, 1));
+            View select = navigationTab(labels[i], i == permissionTier, i, true);
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -1, 1);
+            p.setMargins(dp(2), 0, dp(2), 0);
+            tabs.addView(select, p);
             select.setOnClickListener(v -> {
                 if (permissionTier != tier) {
                     permissionTier = tier;
@@ -245,6 +250,7 @@ public final class PrivacyActivity extends Activity {
             });
         }
         body.addView(tabs);
+        gap(body, 10);
         switch (permissionTier) {
             case 1: showSensitivePermissions(state); break;
             case 2: showNetworkPermissions(); break;
@@ -337,6 +343,18 @@ public final class PrivacyActivity extends Activity {
                         Permission.ACTIVITY_RECOGNITION, Permission.BLUETOOTH_SCAN, Permission.BLUETOOTH_CONNECT,
                         Permission.BLUETOOTH_ADVERTISE, Permission.NEARBY_WIFI},
                 new String[]{"身体传感器", "后台传感器", "识别活动", "扫描蓝牙", "蓝牙连接", "蓝牙广播", "附近 Wi-Fi"});
+        if (PrivacyLog.installedVersion(this) == VerifiedNetwork.VERSION) {
+            section("Claude 的设备工具", "默认限制这两项读取。需要设备工具时可以按项放开，无需重启手机。");
+            LinearLayout device = card();
+            addToggle(device, "限制搜索本机应用", "设备工具可能无法按名字找到本机应用。",
+                    GuardSettings.get(this, GuardSettings.DEVICE_APP_SEARCH),
+                    value -> changeSetting(GuardSettings.DEVICE_APP_SEARCH, Kind.DEVICE_APP_SEARCH, value));
+            addToggle(device, "限制读取应用使用时间", "设备工具可能无法回答某个应用用了多久。",
+                    GuardSettings.get(this, GuardSettings.DEVICE_APP_USAGE),
+                    value -> changeSetting(GuardSettings.DEVICE_APP_USAGE, Kind.DEVICE_APP_USAGE, value));
+            body.addView(device);
+            addTimeZoneControl();
+        }
         LinearLayout systemControls = card();
         systemControls.addView(text("单个附件由文件选择器授权。健康数据请在 Health Connect 里管理，账号连接器请在 Claude 里管理。",
                 14, SECONDARY, false));
@@ -344,6 +362,107 @@ public final class PrivacyActivity extends Activity {
         system.setOnClickListener(v -> startActivity(permissions.permissionsIntent()));
         systemControls.addView(system);
         body.addView(systemControls);
+    }
+
+    private void addTimeZoneControl() {
+        LinearLayout card = card();
+        timeZoneLabel = text("Claude 时区 · " + timeZoneName(GuardSettings.timeZone(this)), 17, INK, true);
+        card.addView(timeZoneLabel);
+        card.addView(text("用于普通聊天和 Claude 的「用户时间」工具。可手动选与出口地区对应的时区。",
+                14, SECONDARY, false));
+        Button change = button("设置 Claude 时区", false);
+        change.setOnClickListener(v -> showTimeZoneChoices());
+        card.addView(change);
+        addToggle(card, "转换本机日历时间",
+                "用所选时区显示定时搜索结果，并解释新建单次事件中未指定偏移的时间。",
+                GuardSettings.get(this, GuardSettings.CALENDAR_TIME_ZONE),
+                value -> changeSetting(GuardSettings.CALENDAR_TIME_ZONE, Kind.CALENDAR_TIME_SETTING, value));
+        timeZoneFeedback = text("", 14, SECONDARY, false);
+        timeZoneFeedback.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        timeZoneFeedback.setVisibility(View.GONE);
+        card.addView(timeZoneFeedback);
+        body.addView(card);
+    }
+
+    private String timeZoneName(String zone) {
+        if (zone.isEmpty()) return "跟随手机";
+        if (UserTimeZone.EASTERN.equals(zone)) return "美国东部（纽约）";
+        if (UserTimeZone.PACIFIC.equals(zone)) return "美国西部（洛杉矶）";
+        if ("UTC".equals(zone)) return "协调世界时（UTC）";
+        return zone;
+    }
+
+    private void showTimeZoneChoices() {
+        String[] zones = {"", UserTimeZone.EASTERN, UserTimeZone.PACIFIC, "UTC"};
+        String saved = GuardSettings.timeZone(this);
+        int selected = java.util.Arrays.asList(zones).indexOf(saved);
+        new AlertDialog.Builder(this).setTitle("Claude 时区")
+                .setSingleChoiceItems(new String[]{"跟随手机", "美国东部（纽约）", "美国西部（洛杉矶）",
+                        "协调世界时（UTC）", selected < 0 ? "自定义 · " + saved : "搜索其他时区"},
+                        selected < 0 ? zones.length : selected,
+                        (dialog, index) -> {
+                            dialog.dismiss();
+                            if (index < zones.length) saveTimeZone(zones[index]);
+                            else showCustomTimeZone();
+                        })
+                .setNegativeButton("取消", null).show();
+    }
+
+    private void showCustomTimeZone() {
+        LinearLayout container = stack();
+        container.setPadding(dp(20), dp(5), dp(20), dp(5));
+        EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setMinHeight(dp(48));
+        input.setHint("城市名或时区，例如 Tokyo");
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        container.addView(input);
+        ListView matches = new ListView(this);
+        ArrayAdapter<String> zones = new ArrayAdapter<>(this, android.R.layout.simple_list_item_1,
+                new ArrayList<>(UserTimeZone.choices("")));
+        matches.setAdapter(zones);
+        container.addView(matches, new LinearLayout.LayoutParams(-1, dp(180)));
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("搜索其他时区")
+                .setView(container).setNegativeButton("取消", null).setPositiveButton("保存", null).create();
+        matches.setOnItemClickListener((parent, row, position, id) -> {
+            String zone = zones.getItem(position);
+            if (zone == null) return;
+            dialog.dismiss();
+            saveTimeZone(zone);
+        });
+        input.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence value, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence value, int start, int before, int count) {
+                zones.clear();
+                zones.addAll(UserTimeZone.choices(value.toString()));
+            }
+            @Override public void afterTextChanged(Editable value) {}
+        });
+        dialog.show();
+        dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String normalized = UserTimeZone.normalize(input.getText().toString());
+            if (normalized == null || normalized.isEmpty()) {
+                input.setError("请选择列表中的时区，或输入完整名称");
+                return;
+            }
+            dialog.dismiss();
+            saveTimeZone(normalized);
+        });
+    }
+
+    private void saveTimeZone(String id) {
+        worker.execute(() -> {
+            boolean stored = GuardSettings.setTimeZone(this, id);
+            log.add(Kind.USER_TIME_ZONE_SETTING, stored ? Outcome.CHANGED : Outcome.FAILED);
+            ui.post(() -> {
+                if (isFinishing() || timeZoneLabel == null || !timeZoneLabel.isAttachedToWindow()) return;
+                if (stored) timeZoneLabel.setText("Claude 时区 · " + timeZoneName(id));
+                timeZoneFeedback.setTextColor(stored ? SECONDARY : 0xff8e371c);
+                timeZoneFeedback.setText(stored ? "已保存" : "未能保存，请重试");
+                timeZoneFeedback.setVisibility(View.VISIBLE);
+            });
+        });
     }
 
     private void addPermissionFamily(ClaudePermissions.Snapshot state, String title, String detail,
@@ -1012,14 +1131,55 @@ public final class PrivacyActivity extends Activity {
         return text;
     }
 
+    private LinearLayout tabRow() {
+        LinearLayout row = new LinearLayout(this);
+        row.setBaselineAligned(false);
+        row.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+            @Override public void onInitializeAccessibilityNodeInfo(View host, AccessibilityNodeInfo info) {
+                super.onInitializeAccessibilityNodeInfo(host, info);
+                info.setCollectionInfo(AccessibilityNodeInfo.CollectionInfo.obtain(
+                        1, row.getChildCount(), false, AccessibilityNodeInfo.CollectionInfo.SELECTION_MODE_SINGLE));
+            }
+        });
+        return row;
+    }
+
+    private View navigationTab(String label, boolean selected, int index, boolean secondary) {
+        FrameLayout tab = new FrameLayout(this);
+        tab.setMinimumHeight(dp(48));
+        tab.setFocusable(true);
+        tab.setSelected(selected);
+        tab.setContentDescription(label);
+        tab.setBackground(new RippleDrawable(ColorStateList.valueOf(PALE), null, rounded(PANEL, 4)));
+        TextView title = text(label, secondary ? 14 : 16, selected ? ACCENT : SECONDARY, selected);
+        title.setGravity(Gravity.CENTER);
+        title.setMinimumHeight(dp(48));
+        title.setPadding(dp(4), dp(5), dp(4), dp(8));
+        title.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        tab.addView(title, new FrameLayout.LayoutParams(-1, -1));
+        View indicator = new View(this);
+        indicator.setBackgroundColor(selected ? ACCENT : Color.TRANSPARENT);
+        tab.addView(indicator, new FrameLayout.LayoutParams(-1, dp(secondary ? 2 : 3), Gravity.BOTTOM));
+        tab.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+            @Override public void onInitializeAccessibilityNodeInfo(View host, AccessibilityNodeInfo info) {
+                super.onInitializeAccessibilityNodeInfo(host, info);
+                info.setClassName("android.app.ActionBar$Tab");
+                info.setCollectionItemInfo(AccessibilityNodeInfo.CollectionItemInfo.obtain(0, 1, index, 1, false, selected));
+            }
+        });
+        return tab;
+    }
+
     private Button button(String label, boolean primary) {
         Button button = new Button(this);
         button.setAllCaps(false);
         button.setText(label);
         button.setTextSize(14);
         button.setMinHeight(dp(48));
-        button.setTextColor(primary ? PANEL : ACCENT);
-        button.setBackgroundTintList(ColorStateList.valueOf(primary ? ACCENT : PALE));
+        int[][] states = {{-android.R.attr.state_enabled}, {}};
+        button.setTextColor(new ColorStateList(states, new int[]{SECONDARY, primary ? PANEL : ACCENT}));
+        button.setBackgroundTintList(new ColorStateList(states,
+                new int[]{Color.rgb(222, 229, 225), primary ? ACCENT : PALE}));
         return button;
     }
 
