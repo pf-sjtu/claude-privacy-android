@@ -109,6 +109,7 @@ final class VerifiedNetwork {
         guard.safeHook(Point.WIDGET_ENVIRONMENT, () -> WidgetEnvironment.install(loader, guard));
         guard.safeHook(Point.STARTUP_LANGUAGE, () -> RequestLanguage.install(loader, guard));
         guard.safeHook(Point.BROWSER_LANGUAGE, () -> BrowserLanguage.install(loader, guard));
+        guard.safeHook(Point.DEVICE_STATUS, () -> DeviceStatus.install(loader, guard));
         guard.safeHook(Point.DEVICE_APP_SEARCH, () -> hookOptionalDeviceRead(loader, guard,
                 "j85.l", "C", GuardSettings.DEVICE_APP_SEARCH, "DEVICE_APP_SEARCH",
                 Collections.emptyList(), String.class));

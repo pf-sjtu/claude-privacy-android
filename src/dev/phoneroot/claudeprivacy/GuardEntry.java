@@ -339,7 +339,7 @@ public final class GuardEntry implements IXposedHookLoadPackage {
         return id == null ? UserTimeZone.FOLLOW_PHONE : id;
     }
 
-    private Bundle configuration() {
+    Bundle configuration() {
         Context context = application;
         if (context != null) {
             try {

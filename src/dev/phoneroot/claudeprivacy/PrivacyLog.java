@@ -43,6 +43,11 @@ public final class PrivacyLog implements AutoCloseable {
         APP_LIST("应用列表查询", "Android API"),
         DEVICE_APP_SEARCH("设备工具搜索本机应用", "应用读取"),
         DEVICE_APP_USAGE("设备工具读取应用使用时间", "应用读取"),
+        DEVICE_STATUS_BATTERY("设备状态工具 · 电池和充电", "工具结果"),
+        DEVICE_STATUS_DEVICE("设备状态工具 · 机型和系统信息", "工具结果"),
+        DEVICE_STATUS_MEMORY("设备状态工具 · 内存状态", "工具结果"),
+        DEVICE_STATUS_STORAGE("设备状态工具 · 存储空间", "工具结果"),
+        DEVICE_STATUS_THERMAL("设备状态工具 · 设备温度与热状态", "工具结果"),
         USER_TIME_ZONE_SETTING("调整 Claude 用户时间时区", "本机设置"),
         USER_TIME_ZONE_APPLIED("用户时间工具已使用所选时区", "工具结果"),
         USER_TIME_ZONE_PHONE("用户时间工具使用手机时区", "工具结果"),
@@ -361,6 +366,10 @@ public final class PrivacyLog implements AutoCloseable {
         if (kind == Kind.CALENDAR_TIME_AMBIGUOUS) return "请输入明确的 UTC 偏移，并确认结束时间晚于开始时间。";
         if (kind == Kind.CHAT_TIME_ZONE_UNCONFIRMED) return "编码器返回时，未核对到聊天对象上的所选时区。";
         if (kind == Kind.CHAT_TIME_ZONE_PHONE) return "聊天请求沿用 Claude 原来的时区。";
+        if (kind.name().startsWith("DEVICE_STATUS_")) {
+            if (result == Outcome.BLOCKED) return "设备状态工具的结果编码时已去掉此类信息。";
+            if (result == Outcome.OBSERVED) return "此类信息已交给工具结果编码器，尚未验证是否发出。";
+        }
         if (kind == Kind.DEVICE_APP_SEARCH || kind == Kind.DEVICE_APP_USAGE) {
             if (result == Outcome.BLOCKED) return "已在设备工具读取前返回无可用数据。";
             if (result == Outcome.OBSERVED) return "设备工具进入读取方法，返回值和后续使用情况未核验。";

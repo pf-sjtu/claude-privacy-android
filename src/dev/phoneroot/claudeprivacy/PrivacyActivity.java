@@ -344,7 +344,7 @@ public final class PrivacyActivity extends Activity {
                         Permission.BLUETOOTH_ADVERTISE, Permission.NEARBY_WIFI},
                 new String[]{"身体传感器", "后台传感器", "识别活动", "扫描蓝牙", "蓝牙连接", "蓝牙广播", "附近 Wi-Fi"});
         if (PrivacyLog.installedVersion(this) == VerifiedNetwork.VERSION) {
-            section("Claude 的设备工具", "默认限制这两项读取。需要设备工具时可以按项放开，无需重启手机。");
+            section("Claude 的设备工具", "默认限制下列信息。需要某一项时可单独放开，无需重启手机。");
             LinearLayout device = card();
             addToggle(device, "限制搜索本机应用", "设备工具可能无法按名字找到本机应用。",
                     GuardSettings.get(this, GuardSettings.DEVICE_APP_SEARCH),
@@ -352,6 +352,10 @@ public final class PrivacyActivity extends Activity {
             addToggle(device, "限制读取应用使用时间", "设备工具可能无法回答某个应用用了多久。",
                     GuardSettings.get(this, GuardSettings.DEVICE_APP_USAGE),
                     value -> changeSetting(GuardSettings.DEVICE_APP_USAGE, Kind.DEVICE_APP_USAGE, value));
+            for (DeviceStatus.Group group : DeviceStatus.Group.values()) {
+                addToggle(device, "隐藏" + group.label, "从设备状态工具的结果中移除此类信息。",
+                        GuardSettings.get(this, group.key), value -> changeSetting(group.key, group.event, value));
+            }
             body.addView(device);
             addTimeZoneControl();
         }

@@ -53,7 +53,8 @@ final class HookCoverage {
         WEB_TIME_ZONE("内嵌网页时区接收器", true),
         WIDGET_ENVIRONMENT("小组件脚本的显示偏好", true),
         STARTUP_LANGUAGE("启动与会话请求的语言偏好", true),
-        BROWSER_LANGUAGE("帮助页交接的语言偏好", true);
+        BROWSER_LANGUAGE("帮助页交接的语言偏好", true),
+        DEVICE_STATUS("设备状态工具的结果", true);
 
         final String label;
         final boolean versionSpecific;

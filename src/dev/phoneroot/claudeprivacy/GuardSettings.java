@@ -21,6 +21,11 @@ final class GuardSettings {
     static final String PUSH_BINDING = "push_binding";
     static final String DEVICE_APP_SEARCH = "device_app_search";
     static final String DEVICE_APP_USAGE = "device_app_usage";
+    static final String DEVICE_STATUS_BATTERY = "device_status_battery";
+    static final String DEVICE_STATUS_DEVICE = "device_status_device";
+    static final String DEVICE_STATUS_MEMORY = "device_status_memory";
+    static final String DEVICE_STATUS_STORAGE = "device_status_storage";
+    static final String DEVICE_STATUS_THERMAL = "device_status_thermal";
     static final String USER_TIME_ZONE = "user_time_zone";
     static final String CALENDAR_TIME_ZONE = "calendar_time_zone";
     static final String WEB_TIME_ZONE = "web_time_zone";
@@ -31,7 +36,9 @@ final class GuardSettings {
     private static final String[] PUBLISHED_KEYS = {
         DATADOG, SENTRY, SEGMENT, FIRST_PARTY, FIREBASE_INSTALL, FIREBASE_PUSH, PUSH_BINDING,
         DEVICE_APP_SEARCH, DEVICE_APP_USAGE, CALENDAR_TIME_ZONE, WEB_TIME_ZONE, WIDGET_ENVIRONMENT,
-        STARTUP_LANGUAGE, CONVERSATION_LANGUAGE, BROWSER_LANGUAGE
+        STARTUP_LANGUAGE, CONVERSATION_LANGUAGE, BROWSER_LANGUAGE,
+        DEVICE_STATUS_BATTERY, DEVICE_STATUS_DEVICE, DEVICE_STATUS_MEMORY,
+        DEVICE_STATUS_STORAGE, DEVICE_STATUS_THERMAL
     };
     static final String CHECK_ONLY = "check_only";
     static final String REJECT_CAPTURE = "reject_capture";

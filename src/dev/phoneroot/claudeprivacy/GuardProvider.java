@@ -109,6 +109,8 @@ public final class GuardProvider extends ContentProvider {
                 return outcome == PrivacyLog.Outcome.OBSERVED;
             case SENTRY: case SEGMENT: case FIREBASE: case FIREBASE_INSTALL: case FIREBASE_PUSH:
             case DEVICE_APP_SEARCH: case DEVICE_APP_USAGE:
+            case DEVICE_STATUS_BATTERY: case DEVICE_STATUS_DEVICE: case DEVICE_STATUS_MEMORY:
+            case DEVICE_STATUS_STORAGE: case DEVICE_STATUS_THERMAL:
             case FIRST_PARTY_REQUEST: case SEGMENT_REQUEST: case SEGMENT_WEB_REQUEST: case PUSH_BINDING_REQUEST:
                 return outcome == PrivacyLog.Outcome.OBSERVED || outcome == PrivacyLog.Outcome.BLOCKED;
             default: return false;
