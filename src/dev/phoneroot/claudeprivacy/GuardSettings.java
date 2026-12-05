@@ -11,13 +11,17 @@ final class GuardSettings {
     static final String VIDEO = "video";
     static final String DOCUMENT = "document";
     static final String DATADOG = "datadog";
+    static final String SENTRY = "sentry";
+    static final String SEGMENT = "segment";
+    static final String FIRST_PARTY = "first_party_events";
+    static final String FIREBASE = "firebase_registrations";
     static final String CHECK_ONLY = "check_only";
     static final String REJECT_CAPTURE = "reject_capture";
 
     private GuardSettings() {}
 
     static boolean get(Context context, String key) {
-        return preferences(context).getBoolean(key, true);
+        return preferences(context).getBoolean(key, !FIREBASE.equals(key));
     }
 
     static boolean set(Context context, String key, boolean value) {

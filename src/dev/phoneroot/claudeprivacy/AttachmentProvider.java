@@ -38,6 +38,17 @@ public final class AttachmentProvider extends ContentProvider {
         AttachmentFiles.eraseJob(job);
     }
 
+    static void markDelivered(Context context, List<Uri> uris) throws IOException {
+        File job = null;
+        for (Uri uri : uris) {
+            File parent = resolve(context, uri).getParentFile();
+            if (job != null && !job.equals(parent)) throw new IOException("Mixed handoff batches");
+            job = parent;
+        }
+        if (job == null) throw new IOException("Empty handoff batch");
+        AttachmentFiles.markDelivered(job);
+    }
+
     static Uri forFile(File file) {
         return new Uri.Builder().scheme("content").authority(AUTHORITY)
                 .appendPath(file.getParentFile().getName()).appendPath(file.getName()).build();
@@ -115,7 +126,7 @@ public final class AttachmentProvider extends ContentProvider {
         }
         List<String> parts = uri.getPathSegments();
         return parts.size() == 2 && AttachmentFiles.validJob(parts.get(0))
-                && parts.get(1).matches("(Photo|Video|Document)-[1-8]\\.(jpg|png|mp4|pdf|txt|csv|json|html|docx)");
+                && AttachmentFiles.validCopy(parts.get(1));
     }
 
     @Override public Uri insert(Uri u, ContentValues v) { throw new UnsupportedOperationException(); }

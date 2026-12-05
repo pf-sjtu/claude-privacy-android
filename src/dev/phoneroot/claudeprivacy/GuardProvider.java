@@ -63,8 +63,11 @@ public final class GuardProvider extends ContentProvider {
                 if (outcome == PrivacyLog.Outcome.BLOCKED) return true;
                 return outcome == PrivacyLog.Outcome.OBSERVED;
             case COVERAGE: case ANDROID_ID: case NETWORK_INTERFACE: case SIM: case APP_LIST:
-            case SIFT: case SEGMENT: case SENTRY: case FIREBASE: case FIRST_PARTY: case FIRST_PARTY_EVENT:
+            case SIFT: case FIRST_PARTY: case FIRST_PARTY_EVENT: case SIFT_REQUEST:
+            case SIFT_ID: case SIFT_RADIO: case SIFT_BUILD: case SIFT_ADDRESSES: case SIFT_APPS:
                 return outcome == PrivacyLog.Outcome.OBSERVED;
+            case SENTRY: case SEGMENT: case FIREBASE: case FIRST_PARTY_REQUEST: case SEGMENT_REQUEST:
+                return outcome == PrivacyLog.Outcome.OBSERVED || outcome == PrivacyLog.Outcome.BLOCKED;
             default: return false;
         }
     }

@@ -69,6 +69,7 @@ public final class PrivacyActivity extends Activity {
     private int retention = 30;
     private PrivacyLog.Status riskFilter;
     private int page;
+    private int permissionTier;
     private int generation;
     private int loadRevision;
     private long customStart;
@@ -89,6 +90,7 @@ public final class PrivacyActivity extends Activity {
         customEnd = startOfDay(now) + DAY - 1;
         if (state != null) {
             page = state.getInt("page");
+            permissionTier = state.getInt("permission_tier");
             query = state.getString("query", "");
             window = state.getInt("window", 1);
             int savedRisk = state.getInt("risk", -1);
@@ -120,6 +122,7 @@ public final class PrivacyActivity extends Activity {
 
     @Override protected void onSaveInstanceState(Bundle state) {
         state.putInt("page", page);
+        state.putInt("permission_tier", permissionTier);
         state.putString("query", query);
         state.putInt("window", window);
         state.putInt("risk", riskFilter == null ? -1 : riskFilter.ordinal());
@@ -175,7 +178,7 @@ public final class PrivacyActivity extends Activity {
 
     private void refreshPermissions(int run) {
         body.removeAllViews();
-        section("系统权限", "开关只针对 Claude。无需重启手机，关闭权限时 Android 可能结束 Claude。");
+        section("Claude 权限", "开关无需重启手机。撤销运行时权限可能结束 Claude。");
         body.addView(cardText(busy ? "正在应用并回读系统状态…" : "正在读取 Android 实际状态…"));
         if (busy) return;
         worker.execute(() -> {
@@ -200,26 +203,70 @@ public final class PrivacyActivity extends Activity {
     private void showPermissionRows(ClaudePermissions.Snapshot state,
                                     ClaudePermissions.AppOpMode micMode, NotificationControl.State notice) {
         body.removeAllViews();
-        section("系统权限", "开关只针对 Claude。无需重启手机，关闭权限时 Android 可能结束 Claude。");
+        section("Claude 权限", "开关无需重启手机。撤销运行时权限可能结束 Claude。");
         if (!status.isEmpty()) body.addView(cardText(status));
         if (!state.installed) {
             body.addView(cardText("未找到 Claude，暂无可管理权限。"));
             return;
         }
+        LinearLayout tabs = new LinearLayout(this);
+        String[] labels = {"日常功能", "敏感读取", "网络与账号"};
+        for (int i = 0; i < labels.length; i++) {
+            final int tier = i;
+            Button select = button(labels[i], i == permissionTier);
+            select.setSelected(i == permissionTier);
+            tabs.addView(select, new LinearLayout.LayoutParams(0, dp(46), 1));
+            select.setOnClickListener(v -> {
+                if (permissionTier != tier) {
+                    permissionTier = tier;
+                    showPermissionRows(state, micMode, notice);
+                }
+            });
+        }
+        body.addView(tabs);
+        switch (permissionTier) {
+            case 1: showSensitivePermissions(state); break;
+            case 2: showNetworkPermissions(); break;
+            default: showDailyPermissions(state, micMode, notice);
+        }
+    }
+
+    private void showDailyPermissions(ClaudePermissions.Snapshot state,
+                                      ClaudePermissions.AppOpMode micMode, NotificationControl.State notice) {
+        section("按功能授权", "需要时再授权。日历写入可以单独开启。");
         LinearLayout audio = card();
-        String micNote = "控制语音输入和录音。关闭后可随时重新允许。";
+        String micNote = "用于语音输入。需要时可开启，使用后可撤回。";
         if (state.granted(Permission.MICROPHONE) && micMode == ClaudePermissions.AppOpMode.DENIED) {
-            micNote = "Android 已授予，AppOps 仍拒绝。请在系统权限页检查实际限制。";
+            micNote = "Android 已授予，AppOps 仍拒绝。请查看系统权限设置。";
         } else if (state.granted(Permission.MICROPHONE) && micMode == ClaudePermissions.AppOpMode.FOREGROUND) {
-            micNote = "系统只在使用时允许。可打开 Claude 进行语音输入。";
+            micNote = "系统只在使用时允许。";
         }
         addPermission(audio, state, Permission.MICROPHONE, "麦克风", micNote, Kind.MICROPHONE);
-        addPermission(audio, state, Permission.CAMERA, "相机", "系统相机权限。媒体可从附件页查看净化范围。", Kind.PERMISSION);
+        addPermission(audio, state, Permission.CALENDAR_WRITE, "写入日历",
+                "可以允许新建或更新本地日程，同时保持日历读取关闭。", Kind.CALENDAR);
         body.addView(audio);
 
+        LinearLayout delivery = card();
+        if (notice == NotificationControl.State.UNKNOWN) {
+            delivery.addView(text("通知显示", 17, INK, true));
+            delivery.addView(text("系统回读不可用，请前往系统设置管理。", 14, SECONDARY, false));
+        } else {
+            addToggle(delivery, "通知显示", "总开关控制设备上显示通知。通知类别由 Android 管理。",
+                    notice == NotificationControl.State.ENABLED,
+                    value -> change(Kind.NOTIFICATION, value, () -> notifications.set(value)));
+        }
+        Button categories = button("按类别管理通知", false);
+        categories.setOnClickListener(v -> startActivity(notifications.settingsIntent()));
+        delivery.addView(categories);
+        delivery.addView(text("类别、声音与锁屏显示以 Claude 在 Android 注册的通知渠道为准。推送注册在「网络与账号」。",
+                13, SECONDARY, false));
+        body.addView(delivery);
+    }
+
+    private void showSensitivePermissions(ClaudePermissions.Snapshot state) {
+        section("能读取本机数据的权限", "需要分享位置时可先选择粗略位置。系统已有授权会如实显示。");
         LinearLayout location = card();
-        location.addView(text("位置", 17, INK, true));
-        location.addView(text("当前 " + locationLabel(state.location), 14, SECONDARY, false));
+        location.addView(text("位置 · " + locationLabel(state.location), 17, INK, true));
         Button locationMode = button("调整定位", false);
         locationMode.setEnabled(state.canChange() && state.declared(Permission.COARSE_LOCATION));
         locationMode.setOnClickListener(v -> new AlertDialog.Builder(this).setTitle("Claude 定位")
@@ -230,58 +277,51 @@ public final class PrivacyActivity extends Activity {
                                     permissions.setLocation(ClaudePermissions.LocationMode.values()[choice]));
                         }).setNegativeButton("取消", null).show());
         location.addView(locationMode);
-        if (state.declared(Permission.BACKGROUND_LOCATION)) {
-            addPermission(location, state, Permission.BACKGROUND_LOCATION, "后台定位", "单独控制后台的位置访问。", Kind.LOCATION);
-        }
+        if (state.declared(Permission.BACKGROUND_LOCATION)) addPermission(location, state,
+                Permission.BACKGROUND_LOCATION, "后台定位", "单独控制后台访问。", Kind.LOCATION);
         body.addView(location);
 
-        LinearLayout calendar = card();
-        addPermission(calendar, state, Permission.CALENDAR_READ, "读取日历", "允许读取 Android 本地日历。", Kind.CALENDAR);
-        addPermission(calendar, state, Permission.CALENDAR_WRITE, "写入日历", "允许写入 Android 本地日历。", Kind.CALENDAR);
-        body.addView(calendar);
-
-        LinearLayout delivery = card();
-        if (notice == NotificationControl.State.UNKNOWN) {
-            delivery.addView(text("通知显示", 17, INK, true));
-            delivery.addView(text("当前系统状态无法由模块读取。系统设置仍可管理 Claude 的通知。", 14, SECONDARY, false));
-        } else {
-            addToggle(delivery, "通知显示", "控制设备上显示的通知。推送注册另行处理。",
-                    notice == NotificationControl.State.ENABLED,
-                    value -> change(Kind.NOTIFICATION, value, () -> notifications.set(value)));
-        }
-        Button notificationSettings = button("系统通知设置", false);
-        notificationSettings.setOnClickListener(v -> startActivity(notifications.settingsIntent()));
-        delivery.addView(notificationSettings);
-        body.addView(delivery);
-
-        LinearLayout related = card();
-        Permission[] dynamic = {Permission.STORAGE, Permission.PHOTOS, Permission.VIDEOS,
-                Permission.MEDIA_AUDIO, Permission.BLUETOOTH_SCAN, Permission.BLUETOOTH_CONNECT,
+        LinearLayout access = card();
+        addPermission(access, state, Permission.CALENDAR_READ, "读取日历", "允许读取 Android 本地日历。", Kind.CALENDAR);
+        addPermission(access, state, Permission.CAMERA, "相机", "系统相机权限。已选附件另由附件面板管理。", Kind.PERMISSION);
+        Permission[] conditional = {Permission.STORAGE, Permission.PHOTOS, Permission.VIDEOS, Permission.MEDIA_AUDIO,
+                Permission.CONTACTS_READ, Permission.CONTACTS_WRITE, Permission.PHONE_STATE, Permission.PHONE_NUMBER,
+                Permission.SMS_READ, Permission.SMS_SEND, Permission.BODY_SENSORS, Permission.BACKGROUND_SENSORS,
+                Permission.ACTIVITY_RECOGNITION, Permission.BLUETOOTH_SCAN, Permission.BLUETOOTH_CONNECT,
                 Permission.BLUETOOTH_ADVERTISE, Permission.NEARBY_WIFI};
-        String[] labels = {"共享存储", "读取照片", "读取视频", "读取音频", "扫描蓝牙", "蓝牙连接", "蓝牙广播", "附近 Wi‑Fi"};
-        for (int i = 0; i < dynamic.length; i++) {
-            if (state.declared(dynamic[i])) {
-                addPermission(related, state, dynamic[i], labels[i], "当前 Claude 版本声明的系统权限。", Kind.PERMISSION);
-            }
+        String[] names = {"共享存储", "读取照片", "读取视频", "读取音频", "读取联系人", "写入联系人",
+                "电话状态", "电话号码", "读取短信", "发送短信", "身体传感器", "后台传感器", "识别活动",
+                "扫描蓝牙", "蓝牙连接", "蓝牙广播", "附近 Wi-Fi"};
+        for (int i = 0; i < conditional.length; i++) {
+            if (state.declared(conditional[i])) addPermission(access, state, conditional[i], names[i],
+                    "仅改变 Claude 的系统授权。", Kind.PERMISSION);
         }
-        if (related.getChildCount() == 0) {
-            related.addView(text("媒体访问", 17, INK, true));
-            related.addView(text("当前 Claude 没有可切换的广泛媒体权限。选中的文件由系统临时授权。", 14, SECONDARY, false));
-        }
-        related.addView(text("健康数据", 17, INK, true));
-        related.addView(text("由 Health Connect 或账户连接授权管理。本页只调整 Android 应用权限。", 14, SECONDARY, false));
+        access.addView(text("选择单个附件由 Android 临时授权。健康数据与外部连接器有各自的授权入口。",
+                14, SECONDARY, false));
         Button system = button("Claude 其他系统权限", false);
         system.setOnClickListener(v -> startActivity(permissions.permissionsIntent()));
-        related.addView(system);
-        body.addView(related);
+        access.addView(system);
+        body.addView(access);
+    }
 
+    private void showNetworkPermissions() {
+        section("可分离的网络连接", "默认允许推送注册。诊断和分析规则仅匹配已列出的入口。");
         LinearLayout diag = card();
         addToggle(diag, "Datadog 诊断阻断", "单独控制进程内防护。FlClash 同名规则仍由 FlClash 管理。",
                 GuardSettings.get(this, GuardSettings.DATADOG),
                 value -> changeSetting(GuardSettings.DATADOG, Kind.DIAGNOSTIC, value));
         diag.addView(text(latestHook.isEmpty() ? "日志尚未收到模块注入事件。"
                 : "最近模块注入 " + latestHook, 13, SECONDARY, false));
+        addToggle(diag, "Sentry 诊断阻断", "仅规则列出的接收主机。", GuardSettings.get(this, GuardSettings.SENTRY),
+                value -> changeSetting(GuardSettings.SENTRY, Kind.SENTRY, value));
+        addToggle(diag, "Segment 分析阻断", "仅已识别的分析收集入口。", GuardSettings.get(this, GuardSettings.SEGMENT),
+                value -> changeSetting(GuardSettings.SEGMENT, Kind.SEGMENT, value));
+        addToggle(diag, "第一方事件阻断", "仅当前核验版本的行为事件 POST 路由。", GuardSettings.get(this, GuardSettings.FIRST_PARTY),
+                value -> changeSetting(GuardSettings.FIRST_PARTY, Kind.FIRST_PARTY_REQUEST, value));
+        addToggle(diag, "Firebase 新连接阻断", "不撤销已有推送绑定；可能影响推送。", GuardSettings.get(this, GuardSettings.FIREBASE),
+                value -> changeSetting(GuardSettings.FIREBASE, Kind.FIREBASE, value));
         body.addView(diag);
+        body.addView(cardText("账号、共享和连接器在 Claude 内管理。使用同一云端账号仍可关联已提交内容。"));
     }
 
     private static String locationLabel(ClaudePermissions.LocationMode mode) {
@@ -350,7 +390,7 @@ public final class PrivacyActivity extends Activity {
         addToggle(toggles, "视频附件", "允许重新编码后的支持格式。遇到不支持的编码或处理失败会取消交付。",
                 GuardSettings.get(this, GuardSettings.VIDEO),
                 value -> changeSetting(GuardSettings.VIDEO, Kind.VIDEO, value));
-        addToggle(toggles, "文档附件", "允许 PDF 和支持的文档。文档内容及内部元数据保留。",
+        addToggle(toggles, "文档附件", "PDF 重建为页面图像，DOCX 仅提取正文为文本。可见内容及纯文本中的敏感信息仍保留。",
                 GuardSettings.get(this, GuardSettings.DOCUMENT),
                 value -> changeSetting(GuardSettings.DOCUMENT, Kind.MEDIA_ACCESS, value));
         body.addView(toggles);
@@ -373,6 +413,26 @@ public final class PrivacyActivity extends Activity {
             prepared.addView(discard);
         }
         body.addView(prepared);
+        List<java.io.File> sent = PreparedAttachments.delivered(this);
+        LinearLayout delivered = card();
+        delivered.addView(text("已交付的本机副本", 18, INK, true));
+        delivered.addView(text(sent.isEmpty() ? "没有可清除的已交付副本。"
+                : AttachmentFiles.countCopies(sent) + " 个文件，" + sent.size() + " 批。",
+                14, SECONDARY, false));
+        if (!sent.isEmpty()) {
+            Button erase = button("清除已交付副本", false);
+            erase.setOnClickListener(v -> new AlertDialog.Builder(this).setTitle("清除已交付副本？")
+                    .setMessage("清理这些批次的本机副本。已打开或已上传的文件由 Claude 独立处理。")
+                    .setNegativeButton("取消", null)
+                    .setPositiveButton("清除", (dialog, which) -> {
+                        int failed = PreparedAttachments.clearDelivered(this, sent);
+                        status = failed == 0 ? "已清除确认的本机副本。" : failed + " 批清理失败，可重试。";
+                        body.removeAllViews();
+                        renderAttachments();
+                    }).show());
+            delivered.addView(erase);
+        }
+        body.addView(delivered);
         LinearLayout help = card();
         help.addView(text("先在本机试一次", 18, INK, true));
         help.addView(text("可以选择一份文件检查净化结果。此入口不会把文件发送给 Claude。", 14, SECONDARY, false));

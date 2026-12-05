@@ -44,7 +44,15 @@ public final class PrivacyLog implements AutoCloseable {
         FIREBASE("Firebase 安装与推送", "TLS 尝试"),
         FIRST_PARTY("Claude 共享业务主机", "TLS 尝试"),
         FIRST_PARTY_EVENT("第一方事件路由", "URL 构造"),
-        DOCUMENT("文档内部元数据", "文件交接");
+        DOCUMENT("文档内部元数据", "文件交接"),
+        FIRST_PARTY_REQUEST("第一方行为事件", "请求提交"),
+        SEGMENT_REQUEST("Segment 批量事件", "请求提交"),
+        SIFT_REQUEST("Sift 风控事件", "请求提交"),
+        SIFT_ID("Sift · Android ID", "序列化"),
+        SIFT_RADIO("Sift · SIM 或运营商", "序列化"),
+        SIFT_BUILD("Sift · 型号或构建信息", "序列化"),
+        SIFT_ADDRESSES("Sift · 本地接口地址", "序列化"),
+        SIFT_APPS("Sift · 可见应用", "序列化");
 
         private final String label;
         private final String layer;
@@ -96,7 +104,7 @@ public final class PrivacyLog implements AutoCloseable {
     }
 
     public static Status status(Kind kind, Outcome result) {
-        if (result == Outcome.BLOCKED || ((kind == Kind.PHOTO || kind == Kind.VIDEO)
+        if (result == Outcome.BLOCKED || ((kind == Kind.PHOTO || kind == Kind.VIDEO || kind == Kind.DOCUMENT)
                 && result == Outcome.SUCCEEDED)) return Status.HANDLED;
         if (kind == Kind.COVERAGE || kind == Kind.DOCUMENT
                 || (result == Outcome.FAILED && (kind == Kind.PHOTO || kind == Kind.VIDEO
@@ -110,10 +118,17 @@ public final class PrivacyLog implements AutoCloseable {
                 || kind == Kind.SIM || kind == Kind.APP_LIST) return "观察到 API 调用；返回值、事件字段和传输未核验。";
         if (kind == Kind.FIRST_PARTY_EVENT) return "观察到已知事件 URL 构造；负载与是否发送未核验。";
         if (kind == Kind.FIRST_PARTY) return "共享业务主机的握手尝试；无法区分业务和遥测。";
-        if ("TLS 尝试".equals(kind.layer())) return "已知主机的握手尝试；发送状态和接收端内容未核验。";
-        if (kind == Kind.DOCUMENT) return "文档正文和内嵌元数据保留；未核验上传。";
+        if (kind == Kind.DOCUMENT && result == Outcome.SUCCEEDED)
+            return "已生成重建 PDF 或提取正文的副本；可见页面内容仍保留。";
+        if (kind == Kind.DOCUMENT && result == Outcome.OBSERVED) return "旧版本文档保留原内部元数据；未核验上传。";
         if (kind == Kind.UPDATE) return "Claude 已更新，请复测观察点和防护入口。";
         if (kind == Kind.COVERAGE) return "至少一个运行时观察点无法安装；该路径的覆盖待复测。";
+        if (result == Outcome.BLOCKED && (kind == Kind.SENTRY || kind == Kind.SEGMENT
+                || kind == Kind.FIREBASE || kind == Kind.FIRST_PARTY_REQUEST
+                || kind == Kind.SEGMENT_REQUEST)) return "精确匹配的连接或请求被本机拒绝。";
+        if ("TLS 尝试".equals(kind.layer())) return "已知主机的握手尝试；发送状态和接收端内容未核验。";
+        if ("序列化".equals(kind.layer())) return "Sift 序列化时该字段非空；未记录值，尚不能证明发送或到达。";
+        if ("请求提交".equals(kind.layer())) return "已匹配请求链入口；未记录请求正文，接收侧结果未知。";
         if (kind == Kind.DIAGNOSTIC && result == Outcome.OBSERVED) return "指定诊断主机的握手尝试；本模块未在此处拒绝。";
         if (kind == Kind.DIAGNOSTIC && result == Outcome.BLOCKED) return "指定诊断连接被本机规则拒绝。";
         if ((kind == Kind.PHOTO || kind == Kind.VIDEO) && result == Outcome.SUCCEEDED) return "已生成净化副本；画面和声音中的信息仍保留。";

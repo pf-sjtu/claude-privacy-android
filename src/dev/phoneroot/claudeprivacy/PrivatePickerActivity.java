@@ -29,7 +29,6 @@ import java.util.concurrent.Executors;
 public final class PrivatePickerActivity extends Activity {
     private static final int PICK_SOURCE = 60;
     private static final int LIMIT = 8;
-    private static final long DOCUMENT_LIMIT = 500L * 1024 * 1024;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private boolean checking;
     private boolean importing;
@@ -111,7 +110,7 @@ public final class PrivatePickerActivity extends Activity {
     }
 
     private void addPrepared(ArrayList<Uri> prepared) {
-        if (matchesRequest(prepared) && PreparedAttachments.claim(this, prepared)) {
+        if (matchesRequest(prepared) && PreparedAttachments.claimForDelivery(this, prepared)) {
             deliver(prepared);
             return;
         }
@@ -266,11 +265,22 @@ public final class PrivatePickerActivity extends Activity {
                     break;
                 default:
                     enforce(GuardSettings.DOCUMENT);
-                    name = "Document-" + index + documentSuffix(mime, head);
+                    String suffix = documentSuffix(mime, head);
+                    name = "Document-" + index + DocumentSanitizer.outputSuffix(suffix);
                     generated = new File(job, name);
-                    copyDocument(input, head, generated);
-                    verifyDocument(generated);
-                    record(PrivacyLog.Kind.DOCUMENT, PrivacyLog.Outcome.OBSERVED);
+                    if (".pdf".equals(suffix) || ".docx".equals(suffix)) {
+                        File staging = File.createTempFile("document-input-", ".tmp", job);
+                        try {
+                            copyDocument(input, head, staging);
+                            DocumentSanitizer.sanitize(staging, generated, suffix);
+                        } finally {
+                            if (!staging.delete()) throw new IOException("Could not clear private conversion input");
+                        }
+                        record(PrivacyLog.Kind.DOCUMENT, PrivacyLog.Outcome.SUCCEEDED);
+                    } else {
+                        copyDocument(input, head, generated);
+                        verifyText(generated);
+                    }
                     break;
             }
             File output = new File(job, name);
@@ -332,7 +342,6 @@ public final class PrivatePickerActivity extends Activity {
             case "text/plain": return checkedText(head, ".txt");
             case "text/csv": return checkedText(head, ".csv");
             case "application/json": return checkedText(head, ".json");
-            case "text/html": return checkedText(head, ".html");
             default: throw new IOException("Unrecognized file type");
         }
     }
@@ -354,7 +363,7 @@ public final class PrivatePickerActivity extends Activity {
             long bytes = head.length;
             int count;
             while ((count = input.read(buffer)) >= 0) {
-                if (cancelled || (bytes += count) > DOCUMENT_LIMIT) {
+                if (cancelled || (bytes += count) > DocumentSanitizer.INPUT_LIMIT) {
                     throw new IOException("File too large or cancelled");
                 }
                 stream.write(buffer, 0, count);
@@ -362,35 +371,16 @@ public final class PrivatePickerActivity extends Activity {
         }
     }
 
-    private static void verifyDocument(File document) throws IOException {
-        String name = document.getName();
-        if (name.endsWith(".pdf")) {
-            try (java.io.RandomAccessFile input = new java.io.RandomAccessFile(document, "r")) {
-                byte[] tail = new byte[(int) Math.min(input.length(), 4096)];
-                input.seek(input.length() - tail.length);
-                input.readFully(tail);
-                if (!new String(tail, StandardCharsets.ISO_8859_1).contains("%%EOF")) {
-                    throw new IOException("Incomplete PDF");
-                }
-            }
-        } else if (name.endsWith(".docx")) {
-            try (java.util.zip.ZipFile archive = new java.util.zip.ZipFile(document)) {
-                if (archive.getEntry("[Content_Types].xml") == null
-                        || archive.getEntry("word/document.xml") == null) {
-                    throw new IOException("Unrecognized Word document");
-                }
-            }
-        } else {
-            try (java.io.Reader reader = new java.io.InputStreamReader(
-                    new java.io.FileInputStream(document), StandardCharsets.UTF_8.newDecoder())) {
-                char[] buffer = new char[8192];
-                int read;
-                while ((read = reader.read(buffer)) != -1) {
-                    for (int i = 0; i < read; i++) {
-                        char c = buffer[i];
-                        if (c < 32 && c != '\n' && c != '\r' && c != '\t') {
-                            throw new IOException("Unrecognized text file");
-                        }
+    private static void verifyText(File document) throws IOException {
+        try (java.io.Reader reader = new java.io.InputStreamReader(
+                new java.io.FileInputStream(document), StandardCharsets.UTF_8.newDecoder())) {
+            char[] buffer = new char[8192];
+            int read;
+            while ((read = reader.read(buffer)) != -1) {
+                for (int i = 0; i < read; i++) {
+                    char c = buffer[i];
+                    if (c < 32 && c != '\n' && c != '\r' && c != '\t') {
+                        throw new IOException("Unrecognized text file");
                     }
                 }
             }
@@ -398,6 +388,14 @@ public final class PrivatePickerActivity extends Activity {
     }
 
     private void deliver(ArrayList<Uri> uris) {
+        if (!checking) {
+            try {
+                AttachmentProvider.markDelivered(this, uris);
+            } catch (IOException unavailable) {
+                render("未交付附件", "无法登记本机副本。Claude 未获得此批文件。", false);
+                return;
+            }
+        }
         Uri first = uris.get(0);
         Intent result = new Intent().addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         if (uris.size() == 1) {

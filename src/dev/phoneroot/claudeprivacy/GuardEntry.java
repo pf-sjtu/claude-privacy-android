@@ -49,6 +49,12 @@ public final class GuardEntry implements IXposedHookLoadPackage {
                         application = (Context) call.thisObject;
                         report("MODULE", "ENABLED");
                         if (coverageGap) observe("COVERAGE");
+                        if (PrivacyLog.installedVersion(application) == VerifiedNetwork.VERSION) {
+                            safeHook(() -> VerifiedNetwork.install(target.classLoader, GuardEntry.this), "verified request chain");
+                        } else {
+                            observe("COVERAGE");
+                        }
+                        if (coverageGap) observe("COVERAGE");
                         ((Application) application).registerActivityLifecycleCallbacks(new ForegroundEvents());
 
                     }
@@ -220,9 +226,10 @@ public final class GuardEntry implements IXposedHookLoadPackage {
         XposedHelpers.findAndHookMethod(InetAddress.class, "getAllByName", String.class,
                 new XC_MethodHook() {
                     @Override protected void beforeHookedMethod(MethodHookParam call) {
-                        if (blockDiagnostic((String) call.args[0])) {
+                        String rule = blockedHost((String) call.args[0]);
+                        if (rule != null) {
                             call.setThrowable(new UnknownHostException("Local Claude privacy rule"));
-                            diagnosticDenied("DNS");
+                            rejectConnection(rule, "DNS");
                         }
                     }
                 });
@@ -240,9 +247,13 @@ public final class GuardEntry implements IXposedHookLoadPackage {
                     } catch (RuntimeException | LinkageError unavailable) {
                         return;
                     }
-                    if (host instanceof String && blockDiagnostic((String) host)) {
+                    String rule = host instanceof String ? blockedHost((String) host) : null;
+                    if (rule != null) {
                         call.setThrowable(new SSLException("Local Claude privacy rule"));
-                        diagnosticDenied("TLS");
+                        rejectConnection(rule, "TLS");
+                    } else if (host instanceof String) {
+                        String kind = connectionKind((String) host);
+                        if (kind != null) observe(kind);
                     }
                 }
             });
@@ -277,7 +288,7 @@ public final class GuardEntry implements IXposedHookLoadPackage {
         safeHook(() -> XposedHelpers.findAndHookMethod(owner, method, signature), kind);
     }
 
-    private void observe(String kind) {
+    void observe(String kind) {
         if (application != null && seen.add(kind)) report(kind, "OBSERVED");
     }
 
@@ -299,19 +310,37 @@ public final class GuardEntry implements IXposedHookLoadPackage {
         }
     }
 
-    private boolean blockDiagnostic(String host) {
-        if (!DATADOG.equalsIgnoreCase(host)) return false;
+    private String blockedHost(String host) {
+        if (host == null) return null;
+        String key = VerifiedNetwork.hostRule(host);
+        return key != null && enabled(key) ? key : null;
+    }
+
+    boolean enabled(String key) {
         Context context = application;
         if (context != null) {
             try {
                 Bundle config = context.getContentResolver().call(
                         GuardProvider.URI, "configuration", null, null);
-                if (config != null) return config.getBoolean(GuardSettings.DATADOG, true);
+                if (config != null) return config.getBoolean(key, !GuardSettings.FIREBASE.equals(key));
             } catch (RuntimeException unavailable) {
-                // Keep the established diagnostic denial until configuration can be read.
+                // Preserve the established Datadog denial during companion updates.
             }
         }
-        return true;
+        return GuardSettings.DATADOG.equals(key);
+    }
+
+    private void rejectConnection(String rule, String method) {
+        if (GuardSettings.DATADOG.equals(rule)) {
+            diagnosticDenied(method);
+        } else {
+            String kind = GuardSettings.FIREBASE.equals(rule) ? "FIREBASE" : rule.toUpperCase(java.util.Locale.ROOT);
+            block(kind);
+        }
+    }
+
+    void block(String kind) {
+        if (seen.add(kind + "_BLOCKED")) report(kind, "BLOCKED");
     }
 
     private void diagnosticDenied(String method) {
@@ -336,7 +365,7 @@ public final class GuardEntry implements IXposedHookLoadPackage {
         });
     }
 
-    private void safeHook(Runnable hook, String feature) {
+    void safeHook(Runnable hook, String feature) {
         try {
             hook.run();
         } catch (RuntimeException | LinkageError unavailable) {

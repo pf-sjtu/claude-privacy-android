@@ -6,25 +6,34 @@ import android.content.ContentProvider;
 import android.content.ContentResolver;
 import android.content.Context;
 import android.content.ContextWrapper;
+import android.graphics.Bitmap;
+import android.graphics.Color;
+import android.graphics.pdf.PdfRenderer;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.ParcelFileDescriptor;
 import android.os.SystemClock;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
+import java.nio.charset.StandardCharsets;
+import java.util.Locale;
 import java.util.UUID;
 
 /** Device-only instrumentation using bundled synthetic fixtures. */
 public final class DeviceMediaProbe extends Instrumentation {
     private static final String FIXTURES = "content://dev.phoneroot.claudeprivacy.synthetic/";
     private boolean expiryOnly;
+    private boolean documentsOnly;
 
     @Override public void onCreate(Bundle arguments) {
         super.onCreate(arguments);
         expiryOnly = arguments != null && "true".equals(arguments.getString("expiryOnly"));
+        documentsOnly = arguments != null && "true".equals(arguments.getString("documentsOnly"));
         start();
     }
 
@@ -32,6 +41,10 @@ public final class DeviceMediaProbe extends Instrumentation {
         Bundle result = new Bundle();
         if (expiryOnly) {
             runExpiryProbe(result);
+            return;
+        }
+        if (documentsOnly) {
+            runDocumentProbe(result);
             return;
         }
         File directory = new File(getTargetContext().getCacheDir(), "synthetic-media-test");
@@ -99,6 +112,101 @@ public final class DeviceMediaProbe extends Instrumentation {
             copy.delete();
             batch.delete();
             finish(passed ? Activity.RESULT_OK : Activity.RESULT_CANCELED, result);
+        }
+    }
+
+    private void runDocumentProbe(Bundle result) {
+        File directory = new File(getTargetContext().getCacheDir(), "synthetic-document-" + UUID.randomUUID());
+        File input = new File(directory, "synthetic-input.pdf");
+        File output = new File(directory, "synthetic-output.pdf");
+        boolean passed = false;
+        try {
+            if (!directory.mkdir()) throw new IOException("Could not isolate the PDF fixture");
+            Files.write(input.toPath(), syntheticPdf());
+            int originalInk = countPdfInk(input);
+            Class<?> sanitizer = getTargetContext().getClassLoader().loadClass(
+                    "dev.phoneroot.claudeprivacy.DocumentSanitizer");
+            java.lang.reflect.Method sanitize = sanitizer.getDeclaredMethod(
+                    "sanitize", File.class, File.class, String.class);
+            sanitize.setAccessible(true);
+            sanitize.invoke(null, input, output, ".pdf");
+            String rewritten = new String(Files.readAllBytes(output.toPath()), StandardCharsets.ISO_8859_1);
+            if (rewritten.contains("PRIVATE_SYNTHETIC_AUTHOR")
+                    || rewritten.contains("D:19991231235900") || rewritten.contains("urn:private-synthetic-link")
+                    || rewritten.contains("SYNTHETIC PDF VISIBLE")) {
+                throw new IOException("Source document objects survived rasterization");
+            }
+            int rewrittenInk = countPdfInk(output);
+            if (originalInk < 40 || rewrittenInk < originalInk / 2 || rewrittenInk > originalInk * 2) {
+                throw new IOException("PDF page image was lost");
+            }
+            result.putString("rasterPdf", "one usable rendered page, source author/date/link/text objects absent");
+            passed = true;
+        } catch (Exception failure) {
+            Throwable cause = failure.getCause() == null ? failure : failure.getCause();
+            result.putString("documentFailure", cause.getClass().getSimpleName() + ": " + cause.getMessage());
+        } finally {
+            input.delete();
+            output.delete();
+            directory.delete();
+            finish(passed ? Activity.RESULT_OK : Activity.RESULT_CANCELED, result);
+        }
+    }
+
+    private static byte[] syntheticPdf() throws IOException {
+        String ink = "BT /F1 17 Tf 10 50 Td (SYNTHETIC PDF VISIBLE) Tj ET\n";
+        String[] objects = {
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 120] /Contents 4 0 R "
+                    + "/Resources << /Font << /F1 5 0 R >> >> /Annots [7 0 R] >>",
+            "<< /Length " + ink.length() + " >>\nstream\n" + ink + "endstream",
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+            "<< /Author (PRIVATE_SYNTHETIC_AUTHOR) /CreationDate (D:19991231235900) >>",
+            "<< /Type /Annot /Subtype /Link /Rect [10 5 40 20] /Border [0 0 0] "
+                    + "/A << /S /URI /URI (urn:private-synthetic-link) >> >>"
+        };
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        writeAscii(bytes, "%PDF-1.4\n");
+        int[] offsets = new int[objects.length];
+        for (int i = 0; i < objects.length; i++) {
+            offsets[i] = bytes.size();
+            writeAscii(bytes, (i + 1) + " 0 obj\n" + objects[i] + "\nendobj\n");
+        }
+        int xref = bytes.size();
+        writeAscii(bytes, "xref\n0 " + (objects.length + 1) + "\n0000000000 65535 f \n");
+        for (int offset : offsets) writeAscii(bytes, String.format(Locale.ROOT, "%010d 00000 n \n", offset));
+        writeAscii(bytes, "trailer\n<< /Size " + (objects.length + 1) + " /Root 1 0 R /Info 6 0 R >>"
+                + "\nstartxref\n" + xref + "\n%%EOF\n");
+        return bytes.toByteArray();
+    }
+
+    private static void writeAscii(ByteArrayOutputStream bytes, String value) throws IOException {
+        bytes.write(value.getBytes(StandardCharsets.US_ASCII));
+    }
+
+    private static int countPdfInk(File file) throws IOException {
+        try (ParcelFileDescriptor input = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY);
+             PdfRenderer renderer = new PdfRenderer(input)) {
+            if (renderer.getPageCount() != 1) throw new IOException("Unexpected page count");
+            try (PdfRenderer.Page page = renderer.openPage(0)) {
+                if (page.getWidth() != 200 || page.getHeight() != 120) throw new IOException("Page bounds changed");
+                Bitmap bitmap = Bitmap.createBitmap(200, 120, Bitmap.Config.ARGB_8888);
+                try {
+                    bitmap.eraseColor(Color.WHITE);
+                    page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+                    int ink = 0;
+                    for (int y = 0; y < 120; y++) {
+                        for (int x = 0; x < 200; x++) {
+                            int pixel = bitmap.getPixel(x, y);
+                            if (Color.alpha(pixel) > 240 && Color.red(pixel) < 140) ink++;
+                        }
+                    }
+                    return ink;
+                } finally {
+                    bitmap.recycle();
+                }
+            }
         }
     }
 
