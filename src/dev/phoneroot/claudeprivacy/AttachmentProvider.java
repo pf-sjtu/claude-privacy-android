@@ -56,13 +56,13 @@ public final class AttachmentProvider extends ContentProvider {
 
     @Override public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
         if (!"r".equals(mode)) throw new FileNotFoundException("Read-only attachment");
-        return ParcelFileDescriptor.open(resolve(uri), ParcelFileDescriptor.MODE_READ_ONLY);
+        return ParcelFileDescriptor.open(resolveForRead(uri), ParcelFileDescriptor.MODE_READ_ONLY);
     }
 
     @Override public Cursor query(Uri uri, String[] columns, String s, String[] a, String o) {
         File file;
         try {
-            file = resolve(uri);
+            file = resolveForRead(uri);
         } catch (FileNotFoundException missing) {
             return null;
         }
@@ -98,7 +98,21 @@ public final class AttachmentProvider extends ContentProvider {
         }
     }
 
-    private File resolve(Uri uri) throws FileNotFoundException {
+    static boolean allowsRead(Context context, Uri uri, String type) {
+        if (!isCleanUri(uri) || type == null) return false;
+        if (type.startsWith("image/")) return GuardSettings.get(context, GuardSettings.PHOTO);
+        if (type.startsWith("video/")) {
+            return GuardSettings.get(context, GuardSettings.VIDEO)
+                    && (!GuardSettings.get(context, GuardSettings.VIDEO_MUTE)
+                        || AttachmentFiles.isMutedVideo(uri.getLastPathSegment()));
+        }
+        return GuardSettings.get(context, GuardSettings.DOCUMENT);
+    }
+
+    private File resolveForRead(Uri uri) throws FileNotFoundException {
+        if (!allowsRead(getContext(), uri, getType(uri))) {
+            throw new FileNotFoundException("Attachment unavailable under current settings");
+        }
         return resolve(getContext(), uri);
     }
 

@@ -30,12 +30,14 @@ import java.util.UUID;
 public final class DeviceMediaProbe extends Instrumentation {
     private static final String FIXTURES = "content://dev.phoneroot.claudeprivacy.synthetic/";
     private boolean expiryOnly;
+    private boolean attachmentReadOnly;
     private boolean documentsOnly;
     private boolean networkConfigOnly;
     private boolean telemetryOnly;
 
     @Override public void onCreate(Bundle arguments) {
         super.onCreate(arguments);
+        attachmentReadOnly = arguments != null && "true".equals(arguments.getString("attachmentReadOnly"));
         expiryOnly = arguments != null && "true".equals(arguments.getString("expiryOnly"));
         documentsOnly = arguments != null && "true".equals(arguments.getString("documentsOnly"));
         networkConfigOnly = arguments != null && "true".equals(arguments.getString("networkConfigOnly"));
@@ -51,6 +53,10 @@ public final class DeviceMediaProbe extends Instrumentation {
         }
         if (networkConfigOnly) {
             runNetworkConfigProbe(result);
+            return;
+        }
+        if (attachmentReadOnly) {
+            runAttachmentReadProbe(result);
             return;
         }
         if (expiryOnly) {
@@ -117,6 +123,85 @@ public final class DeviceMediaProbe extends Instrumentation {
             result.putString("wireFailure", failure.getClass().getSimpleName());
         }
         finish(passed ? Activity.RESULT_OK : Activity.RESULT_CANCELED, result);
+    }
+
+    private void runAttachmentReadProbe(Bundle result) {
+        Context target = getTargetContext();
+        String id = UUID.randomUUID().toString().replace("-", "");
+        File root = new File(target.getFilesDir(), "clean_attachments");
+        File batch = new File(root, id);
+        String[] names = {"Photo-1.jpg", "Video-2.mp4", "SilentVideo-3.mp4", "Document-4.pdf"};
+        String[] keys = {"photo", "video", "document", "video_mute"};
+        boolean[] saved = new boolean[keys.length];
+        java.lang.reflect.Method set = null;
+        boolean passed = false;
+        try {
+            Class<?> settings = target.getClassLoader().loadClass("dev.phoneroot.claudeprivacy.GuardSettings");
+            java.lang.reflect.Method get = settings.getDeclaredMethod("get", Context.class, String.class);
+            get.setAccessible(true);
+            for (int i = 0; i < keys.length; i++) saved[i] = (boolean) get.invoke(null, target, keys[i]);
+            set = settings.getDeclaredMethod("set", Context.class, String.class, boolean.class);
+            set.setAccessible(true);
+            if ((!root.isDirectory() && !root.mkdirs()) || !batch.mkdir()) throw new IOException("Fixture batch unavailable");
+            for (String name : names) Files.write(new File(batch, name).toPath(), new byte[]{42});
+            Class<?> provider = target.getClassLoader().loadClass("dev.phoneroot.claudeprivacy.AttachmentProvider");
+            java.lang.reflect.Method mark = provider.getDeclaredMethod("markDelivered", Context.class, java.util.List.class);
+            mark.setAccessible(true);
+            Uri[] uris = new Uri[names.length];
+            for (int i = 0; i < uris.length; i++) {
+                uris[i] = Uri.parse("content://dev.phoneroot.claudeprivacy.media/" + id + "/" + names[i]);
+            }
+            mark.invoke(null, target, java.util.Arrays.asList(uris));
+            for (int i = 0; i < keys.length; i++) {
+                if (!(boolean) set.invoke(null, target, keys[i], i != 3)) throw new IOException("Fixture setting failed");
+            }
+            checkAttachmentReads(target.getContentResolver(), uris, true, true, true, true);
+            int[][] denied = {{0}, {1, 2}, {3}, {1}};
+            for (int i = 0; i < keys.length; i++) {
+                boolean[] expected = {true, true, true, true};
+                for (int index : denied[i]) expected[index] = false;
+                if (!(boolean) set.invoke(null, target, keys[i], i == 3)) throw new IOException("Fixture setting failed");
+                checkAttachmentReads(target.getContentResolver(), uris, expected);
+                if (!(boolean) set.invoke(null, target, keys[i], i != 3)) throw new IOException("Fixture reset failed");
+                checkAttachmentReads(target.getContentResolver(), uris, true, true, true, true);
+            }
+            result.putString("attachmentReadPolicy", "all four switches enforced on delivered URIs");
+            passed = true;
+        } catch (Exception failure) {
+            result.putString("attachmentReadFailure", failure.getClass().getSimpleName() + ": " + failure.getMessage());
+        } finally {
+            if (set != null) {
+                for (int i = 0; i < keys.length; i++) {
+                    try {
+                        passed &= (boolean) set.invoke(null, target, keys[i], saved[i]);
+                    } catch (Exception failure) {
+                        passed = false;
+                    }
+                }
+            }
+            for (String name : names) new File(batch, name).delete();
+            new File(new File(root, ".delivered"), id).delete();
+            batch.delete();
+            finish(passed ? Activity.RESULT_OK : Activity.RESULT_CANCELED, result);
+        }
+    }
+
+    private static void checkAttachmentReads(ContentResolver resolver, Uri[] uris, boolean... expected)
+            throws IOException {
+        for (int i = 0; i < uris.length; i++) {
+            boolean readable;
+            try (InputStream stream = resolver.openInputStream(uris[i])) {
+                readable = stream != null && stream.read() == 42;
+            } catch (FileNotFoundException denied) {
+                readable = false;
+            }
+            try (android.database.Cursor row = resolver.query(uris[i], null, null, null, null)) {
+                boolean metadata = row != null && row.moveToFirst();
+                if (readable != expected[i] || metadata != expected[i]) {
+                    throw new IOException("Delivered attachment policy mismatch at fixture index " + i);
+                }
+            }
+        }
     }
 
     private void runExpiryProbe(Bundle result) {

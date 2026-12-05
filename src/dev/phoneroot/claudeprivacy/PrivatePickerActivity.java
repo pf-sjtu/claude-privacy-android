@@ -107,15 +107,7 @@ public final class PrivatePickerActivity extends Activity {
     }
 
     private boolean allowsHandoff(Uri uri, String type) {
-        return type != null && GuardSettings.get(this, attachmentSwitch(type))
-                && (!type.startsWith("video/") || !GuardSettings.get(this, GuardSettings.VIDEO_MUTE)
-                    || AttachmentFiles.isMutedVideo(uri.getLastPathSegment()));
-    }
-
-    private static String attachmentSwitch(String mime) {
-        if (mime.startsWith("image/")) return GuardSettings.PHOTO;
-        if (mime.startsWith("video/")) return GuardSettings.VIDEO;
-        return GuardSettings.DOCUMENT;
+        return AttachmentProvider.allowsRead(this, uri, type);
     }
 
     private void addPrepared(ArrayList<Uri> prepared) {
