@@ -29,16 +29,22 @@ public final class DeviceMediaProbe extends Instrumentation {
     private static final String FIXTURES = "content://dev.phoneroot.claudeprivacy.synthetic/";
     private boolean expiryOnly;
     private boolean documentsOnly;
+    private boolean networkConfigOnly;
 
     @Override public void onCreate(Bundle arguments) {
         super.onCreate(arguments);
         expiryOnly = arguments != null && "true".equals(arguments.getString("expiryOnly"));
         documentsOnly = arguments != null && "true".equals(arguments.getString("documentsOnly"));
+        networkConfigOnly = arguments != null && "true".equals(arguments.getString("networkConfigOnly"));
         start();
     }
 
     @Override public void onStart() {
         Bundle result = new Bundle();
+        if (networkConfigOnly) {
+            runNetworkConfigProbe(result);
+            return;
+        }
         if (expiryOnly) {
             runExpiryProbe(result);
             return;
@@ -62,6 +68,26 @@ public final class DeviceMediaProbe extends Instrumentation {
             result.putString("video", failure.getClass().getSimpleName() + ": " + failure.getMessage());
         }
         boolean passed = "ok".equals(result.getString("photo")) && "ok".equals(result.getString("video"));
+        finish(passed ? Activity.RESULT_OK : Activity.RESULT_CANCELED, result);
+    }
+
+    private void runNetworkConfigProbe(Bundle result) {
+        boolean passed = false;
+        try {
+            Context target = getTargetContext();
+            Class<?> settings = target.getClassLoader().loadClass("dev.phoneroot.claudeprivacy.GuardSettings");
+            java.lang.reflect.Method config = settings.getDeclaredMethod("config", Context.class);
+            config.setAccessible(true);
+            Bundle wire = (Bundle) config.invoke(null, target);
+            String[] keys = {"datadog", "sentry", "segment", "first_party_events", "firebase_install", "firebase_push"};
+            for (String key : keys) {
+                if (!wire.containsKey(key)) throw new IOException("Missing wire key: " + key);
+                result.putBoolean(key, wire.getBoolean(key));
+            }
+            passed = wire.size() == keys.length;
+        } catch (Exception failure) {
+            result.putString("wireFailure", failure.getClass().getSimpleName());
+        }
         finish(passed ? Activity.RESULT_OK : Activity.RESULT_CANCELED, result);
     }
 
