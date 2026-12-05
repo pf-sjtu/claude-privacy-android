@@ -26,9 +26,11 @@ final class GuardSettings {
     static final String WEB_TIME_ZONE = "web_time_zone";
     static final String WIDGET_ENVIRONMENT = "widget_environment";
     static final String STARTUP_LANGUAGE = "startup_language";
+    static final String CONVERSATION_LANGUAGE = "conversation_language";
     private static final String[] PUBLISHED_KEYS = {
         DATADOG, SENTRY, SEGMENT, FIRST_PARTY, FIREBASE_INSTALL, FIREBASE_PUSH, PUSH_BINDING,
-        DEVICE_APP_SEARCH, DEVICE_APP_USAGE, CALENDAR_TIME_ZONE, WEB_TIME_ZONE, WIDGET_ENVIRONMENT, STARTUP_LANGUAGE
+        DEVICE_APP_SEARCH, DEVICE_APP_USAGE, CALENDAR_TIME_ZONE, WEB_TIME_ZONE, WIDGET_ENVIRONMENT,
+        STARTUP_LANGUAGE, CONVERSATION_LANGUAGE
     };
     static final String CHECK_ONLY = "check_only";
     static final String REJECT_CAPTURE = "reject_capture";
@@ -47,7 +49,8 @@ final class GuardSettings {
         return !VIDEO_MUTE.equals(key)
                 && !FIREBASE.equals(key) && !FIREBASE_INSTALL.equals(key) && !FIREBASE_PUSH.equals(key)
                 && !PUSH_BINDING.equals(key) && !CALENDAR_TIME_ZONE.equals(key) && !WEB_TIME_ZONE.equals(key)
-                && !WIDGET_ENVIRONMENT.equals(key) && !STARTUP_LANGUAGE.equals(key);
+                && !WIDGET_ENVIRONMENT.equals(key) && !STARTUP_LANGUAGE.equals(key)
+                && !CONVERSATION_LANGUAGE.equals(key);
     }
 
     static boolean isPublishedKey(String key) {

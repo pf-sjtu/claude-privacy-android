@@ -517,6 +517,10 @@ public final class PrivacyActivity extends Activity {
                 "启动时只发送首选语言和明确指定的文字体系，省去地区和候选语言。",
                 GuardSettings.get(this, GuardSettings.STARTUP_LANGUAGE),
                 value -> changeSetting(GuardSettings.STARTUP_LANGUAGE, Kind.STARTUP_LANGUAGE_SETTING, value));
+        addToggle(diag, "减少会话请求的语言偏好",
+                "只简化已核验会话请求的语言头。会话正文使用的显示语言不变。",
+                GuardSettings.get(this, GuardSettings.CONVERSATION_LANGUAGE),
+                value -> changeSetting(GuardSettings.CONVERSATION_LANGUAGE, Kind.CONVERSATION_LANGUAGE_SETTING, value));
         addToggle(diag, "Firebase 安装服务阻断", "仅控制 Claude 主进程访问安装服务，可能影响依赖安装实例的功能。",
                 GuardSettings.get(this, GuardSettings.FIREBASE_INSTALL),
                 value -> changeSetting(GuardSettings.FIREBASE_INSTALL, Kind.FIREBASE_INSTALL, value));

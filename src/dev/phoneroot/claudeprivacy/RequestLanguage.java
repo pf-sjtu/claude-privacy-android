@@ -9,11 +9,27 @@ import java.util.Locale;
 import de.robv.android.xposed.XC_MethodHook;
 import de.robv.android.xposed.XposedBridge;
 
-/** Reduces language detail just before encoding the verified startup request. */
-final class StartupLanguage {
+/** Reduces language detail before encoding verified Claude requests. */
+final class RequestLanguage {
     private static final String HEADER = "Accept-Language";
+    private static final String CONNECT_VERSION = "Connect-Protocol-Version";
+    private static final String CONVERSATION_PATH =
+            "/claudeai-rpc/anthropic.bard.api.v1alpha.ConversationService/PerformAction";
 
-    private StartupLanguage() {}
+    private RequestLanguage() {}
+
+    enum Route {
+        STARTUP(GuardSettings.STARTUP_LANGUAGE, "STARTUP_LANGUAGE"),
+        CONVERSATION(GuardSettings.CONVERSATION_LANGUAGE, "CONVERSATION_LANGUAGE");
+
+        final String key;
+        final String event;
+
+        Route(String key, String event) {
+            this.key = key;
+            this.event = event;
+        }
+    }
 
     static void install(ClassLoader loader, GuardEntry guard) {
         try {
@@ -37,37 +53,43 @@ final class StartupLanguage {
                 @Override protected void beforeHookedMethod(MethodHookParam call) {
                     Object original = call.args[0];
                     if (!request.isInstance(original)) return;
+                    Route route = null;
                     try {
                         Object address = requestUrl.get(original);
-                        if (!matches((String) scheme.get(address), (String) requestMethod.get(original),
-                                (String) host.get(address), port.getInt(address), (String) path.invoke(address))
-                                || !guard.enabled(GuardSettings.STARTUP_LANGUAGE)) return;
-                        String value = (String) header.invoke(requestHeaders.get(original), HEADER);
+                        route = match((String) scheme.get(address), (String) requestMethod.get(original),
+                                (String) host.get(address), port.getInt(address), (String) path.invoke(address));
+                        if (route == null || !guard.enabled(route.key)) return;
+                        Object currentHeaders = requestHeaders.get(original);
+                        if (route == Route.CONVERSATION && !"1".equals(header.invoke(currentHeaders, CONNECT_VERSION))) return;
+                        String value = (String) header.invoke(currentHeaders, HEADER);
                         String reduced = primary(value);
                         if (reduced == null || reduced.equals(value)) return;
                         Object draft = copy.invoke(original);
                         set.invoke(draft, HEADER, reduced);
                         call.args[0] = create.newInstance(draft);
-                        call.setObjectExtra("claudeprivacy.startup_language", Boolean.TRUE);
+                        call.setObjectExtra("claudeprivacy.request_language", route);
                     } catch (ReflectiveOperationException | RuntimeException unavailable) {
-                        guard.observe("STARTUP_LANGUAGE_UNAVAILABLE");
+                        if (route != null) guard.observe(route.event + "_UNAVAILABLE");
                     }
                 }
 
                 @Override protected void afterHookedMethod(MethodHookParam call) {
-                    if (!call.hasThrowable() && Boolean.TRUE.equals(call.getObjectExtra("claudeprivacy.startup_language"))) {
-                        guard.observe("STARTUP_LANGUAGE_APPLIED");
+                    Object route = call.getObjectExtra("claudeprivacy.request_language");
+                    if (!call.hasThrowable() && route instanceof Route) {
+                        guard.observe(((Route) route).event + "_APPLIED");
                     }
                 }
             });
         } catch (ReflectiveOperationException unavailable) {
-            throw new IllegalStateException("Startup language gate unavailable", unavailable);
+            throw new IllegalStateException("Request language gate unavailable", unavailable);
         }
     }
 
-    static boolean matches(String scheme, String method, String host, int port, String path) {
-        return "https".equals(scheme) && "GET".equals(method) && "claude.ai".equalsIgnoreCase(host)
-                && port == 443 && "/api/bootstrap".equals(path);
+    static Route match(String scheme, String method, String host, int port, String path) {
+        if (!"https".equals(scheme) || !"claude.ai".equalsIgnoreCase(host) || port != 443) return null;
+        if ("GET".equals(method) && "/api/bootstrap".equals(path)) return Route.STARTUP;
+        if ("POST".equals(method) && CONVERSATION_PATH.equals(path)) return Route.CONVERSATION;
+        return null;
     }
 
     static String primary(String value) {
