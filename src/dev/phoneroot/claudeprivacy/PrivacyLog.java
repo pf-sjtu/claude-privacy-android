@@ -175,7 +175,7 @@ public final class PrivacyLog implements AutoCloseable {
             return "已生成重建 PDF 或提取正文的副本；可见页面内容仍保留。";
         if (kind == Kind.DOCUMENT && result == Outcome.OBSERVED) return "旧版本文档保留原内部元数据；未核验上传。";
         if (kind == Kind.UPDATE) return "Claude 已更新，请复测观察点和防护入口。";
-        if (kind == Kind.COVERAGE) return "至少一个运行时观察点无法安装；该路径的覆盖待复测。";
+        if (kind == Kind.COVERAGE) return "有观察点安装失败、运行时形状不匹配或版本尚未核验。可查看覆盖面板与相关运行日志。";
         if (result == Outcome.BLOCKED && (kind == Kind.SENTRY || kind == Kind.SEGMENT
                 || kind == Kind.FIREBASE || kind == Kind.FIREBASE_INSTALL || kind == Kind.FIREBASE_PUSH
                 || kind == Kind.FIRST_PARTY_REQUEST
@@ -255,9 +255,16 @@ public final class PrivacyLog implements AutoCloseable {
     }
 
     public static long installedVersion(Context context) {
+        return packageVersion(context, GuardSettings.APP);
+    }
+
+    static long packageVersion(Context context, String name) {
         try {
-            return context.getPackageManager().getPackageInfo(GuardSettings.APP, 0).versionCode;
-        } catch (android.content.pm.PackageManager.NameNotFoundException ignored) {
+            android.content.pm.PackageInfo info = context.getPackageManager().getPackageInfo(name, 0);
+            // The pinned build stub predates this public API, which exists on our minimum Android.
+            return (Long) android.content.pm.PackageInfo.class.getMethod("getLongVersionCode").invoke(info);
+        } catch (android.content.pm.PackageManager.NameNotFoundException
+                | ReflectiveOperationException ignored) {
             return 0;
         }
     }

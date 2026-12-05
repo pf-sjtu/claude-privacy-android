@@ -12,6 +12,7 @@ import java.util.regex.Pattern;
 
 import de.robv.android.xposed.XC_MethodHook;
 import de.robv.android.xposed.XposedHelpers;
+import dev.phoneroot.claudeprivacy.HookCoverage.Point;
 
 /** Request and serializer shapes verified for the audited Play DEX. */
 final class VerifiedNetwork {
@@ -74,16 +75,16 @@ final class VerifiedNetwork {
     }
 
     static void install(ClassLoader loader, GuardEntry guard) {
-        guard.safeHook(() -> hookChain(loader, guard), "verified request chain");
-        guard.safeHook(() -> hookOuterBatch(loader, guard), "Sift outer upload batch");
-        guard.safeHook(() -> hookBodyEncoding(loader, guard), "Sift body correlation");
-        guard.safeHook(() -> hookSiftUpload(loader, guard), "Sift upload outcome");
-        guard.safeHook(() -> hookFirebaseToken(loader, guard), "Firebase token access");
-        guard.safeHook(() -> hookPushBinding(loader, guard), "Claude push binding");
-        guard.safeHook(() -> hookPushExchange(loader, guard), "Claude push HTTP response");
-        guard.safeHook(() -> hookPushDelivery(loader, guard), "Claude push delivery");
-        guard.safeHook(() -> hookSerializer(loader, guard, "j60.f", "j60.g"), "Sift device serializer");
-        guard.safeHook(() -> hookSerializer(loader, guard, "j60.b", "j60.c"), "Sift app state serializer");
+        guard.safeHook(Point.REQUESTS, () -> hookChain(loader, guard));
+        guard.safeHook(Point.SIFT_BATCH, () -> hookOuterBatch(loader, guard));
+        guard.safeHook(Point.SIFT_BODY, () -> hookBodyEncoding(loader, guard));
+        guard.safeHook(Point.SIFT_UPLOAD, () -> hookSiftUpload(loader, guard));
+        guard.safeHook(Point.FCM_TOKEN, () -> hookFirebaseToken(loader, guard));
+        guard.safeHook(Point.PUSH_BINDING, () -> hookPushBinding(loader, guard));
+        guard.safeHook(Point.PUSH_RESPONSE, () -> hookPushExchange(loader, guard));
+        guard.safeHook(Point.PUSH_DELIVERY, () -> hookPushDelivery(loader, guard));
+        guard.safeHook(Point.SIFT_DEVICE, () -> hookSerializer(loader, guard, "j60.f", "j60.g"));
+        guard.safeHook(Point.SIFT_APP, () -> hookSerializer(loader, guard, "j60.b", "j60.c"));
     }
 
     private static void hookPushExchange(ClassLoader loader, GuardEntry guard) {

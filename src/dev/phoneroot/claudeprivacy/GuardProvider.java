@@ -24,6 +24,16 @@ public final class GuardProvider extends ContentProvider {
         if ("configuration".equals(method)) {
             return GuardSettings.config(context);
         }
+        if ("coverage".equals(method) && extras != null) {
+            long identity = Binder.clearCallingIdentity();
+            try {
+                HookCoverage.save(context, extras, PrivacyLog.installedVersion(context),
+                        (int) PrivacyLog.packageVersion(context, GuardSettings.OWN));
+            } finally {
+                Binder.restoreCallingIdentity(identity);
+            }
+            return new Bundle();
+        }
         if ("event".equals(method) && extras != null) {
             PrivacyLog.Kind kind = PrivacyLog.Kind.valueOf(extras.getString("kind", ""));
             PrivacyLog.Outcome outcome = PrivacyLog.Outcome.valueOf(extras.getString("outcome", ""));

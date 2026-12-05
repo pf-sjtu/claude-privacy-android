@@ -64,7 +64,7 @@ public final class PrivacyActivity extends Activity {
     private TextView logCount;
     private TextView retentionLabel;
     private String status = "";
-    private String latestHook = "";
+    private HookCoverage.Snapshot coverage;
     private String query = "";
     private Kind kind;
     private int window = 1;
@@ -192,14 +192,12 @@ public final class PrivacyActivity extends Activity {
                 try { notice = notifications.read(); } catch (IOException ignored) {}
             }
             final NotificationControl.State noticeState = notice;
-            List<PrivacyLog.Entry> last = log.list(0, 0, Kind.MODULE, "");
-            if (!last.isEmpty()) {
-                latestHook = new SimpleDateFormat("yyyy/MM/dd HH:mm XXX", Locale.getDefault())
-                        .format(new Date(last.get(0).timestampMillis));
-            }
+            HookCoverage.Snapshot hooks = HookCoverage.read(this, PrivacyLog.installedVersion(this),
+                    (int) PrivacyLog.packageVersion(this, getPackageName()));
             ui.post(() -> {
                 if (run == generation && !isFinishing() && !busy) {
                     permissionOps = ops;
+                    coverage = hooks;
                     showPermissionRows(state, noticeState);
                 }
             });
@@ -345,13 +343,25 @@ public final class PrivacyActivity extends Activity {
     }
 
     private void showNetworkPermissions() {
+        LinearLayout verification = card();
+        verification.addView(text("防护覆盖", 17, INK, true));
+        if (coverage == null) {
+            verification.addView(text("当前版本暂无启动报告。检查 Vector 作用域后重开 Claude。",
+                    14, SECONDARY, false));
+        } else {
+            DateFormat time = new SimpleDateFormat("yyyy/MM/dd HH:mm:ss XXX", Locale.getDefault());
+            verification.addView(text("最近一次启动报告 " + time.format(new Date(coverage.timestamp)),
+                    14, SECONDARY, false));
+            Button details = button("查看观察点状态", false);
+            details.setOnClickListener(v -> showCoverage(coverage));
+            verification.addView(details);
+        }
+        body.addView(verification);
         section("可分离的网络连接", "默认允许推送注册。诊断和分析规则仅匹配已列出的入口。");
         LinearLayout diag = card();
         addToggle(diag, "Datadog 诊断阻断", "单独控制进程内防护。FlClash 同名规则仍由 FlClash 管理。",
                 GuardSettings.get(this, GuardSettings.DATADOG),
                 value -> changeSetting(GuardSettings.DATADOG, Kind.DIAGNOSTIC, value));
-        diag.addView(text(latestHook.isEmpty() ? "日志尚未收到模块注入事件。"
-                : "最近模块注入 " + latestHook, 13, SECONDARY, false));
         addToggle(diag, "Sentry 诊断阻断", "仅规则列出的接收主机。", GuardSettings.get(this, GuardSettings.SENTRY),
                 value -> changeSetting(GuardSettings.SENTRY, Kind.SENTRY, value));
         addToggle(diag, "Segment 分析阻断", "仅已识别的分析收集入口。", GuardSettings.get(this, GuardSettings.SEGMENT),
@@ -369,6 +379,30 @@ public final class PrivacyActivity extends Activity {
                 value -> changeSetting(GuardSettings.PUSH_BINDING, Kind.PUSH_BINDING_REQUEST, value));
         body.addView(diag);
         body.addView(cardText("账号、共享和连接器在 Claude 内管理。使用同一云端账号仍可关联已提交内容。"));
+    }
+
+    private void showCoverage(HookCoverage.Snapshot snapshot) {
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout content = stack();
+        content.setPadding(dp(20), dp(8), dp(20), dp(20));
+        scroll.addView(content);
+        content.addView(text("Claude " + snapshot.claudeVersion
+                + " · 钩子安装状态。实际命中、拒绝或回执请查日志。", 14, SECONDARY, false));
+        for (boolean versionSpecific : new boolean[]{false, true}) {
+            gap(content, 12);
+            content.addView(text(versionSpecific ? "依赖 Claude 版本" : "Android 与通用入口",
+                    16, INK, true));
+            for (HookCoverage.Point point : HookCoverage.Point.values()) {
+                if (point.versionSpecific != versionSpecific) continue;
+                HookCoverage.State state = snapshot.state(point);
+                int color = state == HookCoverage.State.INSTALLED ? ACCENT : INK;
+                TextView row = text(point.label + " · " + state.label, 14, color, false);
+                row.setPadding(0, dp(5), 0, dp(5));
+                content.addView(row);
+            }
+        }
+        new AlertDialog.Builder(this).setTitle("观察点状态").setView(scroll)
+                .setPositiveButton("完成", null).show();
     }
 
     private static String locationLabel(ClaudePermissions.LocationMode mode) {

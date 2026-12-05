@@ -24,6 +24,7 @@ import de.robv.android.xposed.XC_MethodHook;
 import de.robv.android.xposed.XposedBridge;
 import de.robv.android.xposed.XposedHelpers;
 import de.robv.android.xposed.callbacks.XC_LoadPackage;
+import dev.phoneroot.claudeprivacy.HookCoverage.Point;
 
 public final class GuardEntry implements IXposedHookLoadPackage {
     static final String PICKER = "dev.phoneroot.claudeprivacy.PrivatePickerActivity";
@@ -34,7 +35,7 @@ public final class GuardEntry implements IXposedHookLoadPackage {
     private final AtomicBoolean reportedDiagnostic = new AtomicBoolean();
     private final ExecutorService events = Executors.newSingleThreadExecutor();
     private final java.util.Set<String> seen = java.util.Collections.synchronizedSet(new java.util.HashSet<>());
-    private boolean coverageGap;
+    private final HookCoverage coverage = new HookCoverage();
     private volatile Context application;
 
     @Override public void handleLoadPackage(XC_LoadPackage.LoadPackageParam target) {
@@ -43,40 +44,33 @@ public final class GuardEntry implements IXposedHookLoadPackage {
                 || !connected.compareAndSet(false, true)) {
             return;
         }
-        safeHook(() -> XposedHelpers.findAndHookMethod(Application.class, "attach",
+        safeHook(Point.LIFECYCLE, () -> XposedHelpers.findAndHookMethod(Application.class, "attach",
                 Context.class, new XC_MethodHook() {
                     @Override protected void afterHookedMethod(MethodHookParam call) {
                         application = (Context) call.thisObject;
                         report("MODULE", "ENABLED");
-                        if (coverageGap) observe("COVERAGE");
-                        if (PrivacyLog.installedVersion(application) == VerifiedNetwork.VERSION) {
-                            safeHook(() -> VerifiedNetwork.install(target.classLoader, GuardEntry.this), "verified request chain");
-                        } else {
-                            observe("COVERAGE");
-                        }
-                        if (coverageGap) observe("COVERAGE");
+                        long version = PrivacyLog.installedVersion(application);
+                        if (version == VerifiedNetwork.VERSION) {
+                            VerifiedNetwork.install(target.classLoader, GuardEntry.this);
+                        } else observe("COVERAGE");
                         ((Application) application).registerActivityLifecycleCallbacks(new ForegroundEvents());
-
+                        publishCoverage(version);
                     }
-                }), "lifecycle");
-        safeHook(this::hookPicker, "picker");
-        safeHook(() -> hookInstrumentationPicker(Activity.class), "activity picker");
-        safeHook(() -> hookInstrumentationPicker(String.class), "fragment picker");
-        safeHook(this::hookIncomingMedia, "share input");
-        safeHook(this::hookDns, "DNS");
-        hookRead(android.provider.Settings.Secure.class, "getString", "ANDROID_ID",
+                }));
+        safeHook(Point.PICKER, this::hookPicker);
+        safeHook(Point.INSTRUMENTATION_ACTIVITY, () -> hookInstrumentationPicker(Activity.class));
+        safeHook(Point.INSTRUMENTATION_FRAGMENT, () -> hookInstrumentationPicker(String.class));
+        safeHook(Point.SHARE, this::hookIncomingMedia);
+        safeHook(Point.DNS, this::hookDns);
+        hookRead(Point.ANDROID_ID, android.provider.Settings.Secure.class, "getString", "ANDROID_ID",
                 android.content.ContentResolver.class, String.class);
-        hookRead(java.net.NetworkInterface.class, "getInetAddresses", "NETWORK_INTERFACE");
-        hookRead(android.telephony.TelephonyManager.class, "getSimCountryIso", "SIM");
-        hookRead(android.telephony.TelephonyManager.class, "getNetworkOperator", "SIM");
+        hookRead(Point.INTERFACE, java.net.NetworkInterface.class, "getInetAddresses", "NETWORK_INTERFACE");
+        hookRead(Point.SIM_COUNTRY, android.telephony.TelephonyManager.class, "getSimCountryIso", "SIM");
+        hookRead(Point.NETWORK_OPERATOR, android.telephony.TelephonyManager.class, "getNetworkOperator", "SIM");
         Class<?> pm = XposedHelpers.findClassIfExists("android.app.ApplicationPackageManager", null);
-        if (pm != null) {
-            hookRead(pm, "getInstalledApplications", "APP_LIST", int.class);
-            hookRead(pm, "getInstalledPackages", "APP_LIST", int.class);
-        } else {
-            coverageGap = true;
-        }
-        safeHook(() -> XposedHelpers.findAndHookConstructor(java.net.URL.class, String.class,
+        hookRead(Point.APPLICATIONS, pm, "getInstalledApplications", "APP_LIST", int.class);
+        hookRead(Point.PACKAGES, pm, "getInstalledPackages", "APP_LIST", int.class);
+        safeHook(Point.URL, () -> XposedHelpers.findAndHookConstructor(java.net.URL.class, String.class,
                 new XC_MethodHook() {
                     @Override protected void afterHookedMethod(MethodHookParam p) {
                         java.net.URL url = (java.net.URL) p.thisObject;
@@ -87,9 +81,9 @@ public final class GuardEntry implements IXposedHookLoadPackage {
                             if (kind != null) observe(kind);
                         }
                     }
-                }), "event route");
-        hookTls("com.android.org.conscrypt.ConscryptFileDescriptorSocket");
-        hookTls("com.android.org.conscrypt.ConscryptEngineSocket");
+                }));
+        hookTls(Point.TLS_SOCKET, "com.android.org.conscrypt.ConscryptFileDescriptorSocket");
+        hookTls(Point.TLS_ENGINE, "com.android.org.conscrypt.ConscryptEngineSocket");
         XposedBridge.log(LOG_PREFIX + "Claude main-process hooks initialized");
     }
 
@@ -238,10 +232,9 @@ public final class GuardEntry implements IXposedHookLoadPackage {
                 });
     }
 
-    private void hookTls(String className) {
-        safeHook(() -> {
-            Class<?> socket = XposedHelpers.findClassIfExists(className, null);
-            if (socket == null) return;
+    private void hookTls(Point point, String className) {
+        safeHook(point, () -> {
+            Class<?> socket = XposedHelpers.findClass(className, null);
             XposedHelpers.findAndHookMethod(socket, "startHandshake", new XC_MethodHook() {
                 @Override protected void beforeHookedMethod(MethodHookParam call) {
                     Object host;
@@ -260,7 +253,7 @@ public final class GuardEntry implements IXposedHookLoadPackage {
                     }
                 }
             });
-        }, "TLS");
+        });
     }
 
     private final class ForegroundEvents implements Application.ActivityLifecycleCallbacks {
@@ -278,7 +271,7 @@ public final class GuardEntry implements IXposedHookLoadPackage {
         @Override public void onActivityDestroyed(Activity activity) {}
     }
 
-    private void hookRead(Class<?> owner, String method, String kind, Class<?>... arguments) {
+    private void hookRead(Point point, Class<?> owner, String method, String kind, Class<?>... arguments) {
         Object[] signature = new Object[arguments.length + 1];
         System.arraycopy(arguments, 0, signature, 0, arguments.length);
         signature[arguments.length] = new XC_MethodHook() {
@@ -288,7 +281,7 @@ public final class GuardEntry implements IXposedHookLoadPackage {
                 }
             }
         };
-        safeHook(() -> XposedHelpers.findAndHookMethod(owner, method, signature), kind);
+        safeHook(point, () -> XposedHelpers.findAndHookMethod(owner, method, signature));
     }
 
     void observe(String kind) {
@@ -368,12 +361,27 @@ public final class GuardEntry implements IXposedHookLoadPackage {
         });
     }
 
-    void safeHook(Runnable hook, String feature) {
+    private void publishCoverage(long version) {
+        HookCoverage.Snapshot snapshot = coverage.snapshot(version);
+        if (snapshot.hasFailures()) observe("COVERAGE");
+        Context context = application;
+        Bundle payload = coverage.report(version);
+        events.execute(() -> {
+            try {
+                context.getContentResolver().call(GuardProvider.URI, "coverage", null, payload);
+            } catch (RuntimeException unavailable) {
+                // Companion may be updating when Claude starts.
+            }
+        });
+    }
+
+    void safeHook(Point point, Runnable hook) {
         try {
             hook.run();
+            coverage.record(point, true);
         } catch (RuntimeException | LinkageError unavailable) {
-            coverageGap = true;
-            XposedBridge.log(LOG_PREFIX + feature + " hook unavailable");
+            coverage.record(point, false);
+            XposedBridge.log(LOG_PREFIX + point.name() + " hook unavailable");
         }
     }
 }
