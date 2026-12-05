@@ -119,6 +119,8 @@ public final class DeviceMediaProbe extends Instrumentation {
         File directory = new File(getTargetContext().getCacheDir(), "synthetic-document-" + UUID.randomUUID());
         File input = new File(directory, "synthetic-input.pdf");
         File output = new File(directory, "synthetic-output.pdf");
+        File word = new File(directory, "synthetic-input.docx");
+        File text = new File(directory, "synthetic-output.txt");
         boolean passed = false;
         try {
             if (!directory.mkdir()) throw new IOException("Could not isolate the PDF fixture");
@@ -141,6 +143,21 @@ public final class DeviceMediaProbe extends Instrumentation {
                 throw new IOException("PDF page image was lost");
             }
             result.putString("rasterPdf", "one usable rendered page, source author/date/link/text objects absent");
+            try (java.util.zip.ZipOutputStream zip = new java.util.zip.ZipOutputStream(
+                    new java.io.FileOutputStream(word))) {
+                writeZipEntry(zip, "[Content_Types].xml", "<Types/>");
+                writeZipEntry(zip, "word/document.xml",
+                        "<w:document xmlns:w='http://schemas.openxmlformats.org/wordprocessingml/2006/main'>"
+                        + "<w:body><w:p><w:r><w:t>Synthetic visible body</w:t></w:r>"
+                        + "<w:del><w:r><w:delText>REMOVED_REVISION</w:delText></w:r></w:del>"
+                        + "</w:p></w:body></w:document>");
+                writeZipEntry(zip, "docProps/core.xml", "PRIVATE_AUTHOR");
+                writeZipEntry(zip, "word/comments.xml", "PRIVATE_COMMENT");
+            }
+            sanitize.invoke(null, word, text, ".docx");
+            if (!"Synthetic visible body\n".equals(new String(Files.readAllBytes(text.toPath()),
+                    StandardCharsets.UTF_8))) throw new IOException("DOCX projection included non-body data");
+            result.putString("docxProjection", "visible body only; source author, comment and revision absent");
             passed = true;
         } catch (Exception failure) {
             Throwable cause = failure.getCause() == null ? failure : failure.getCause();
@@ -148,9 +165,18 @@ public final class DeviceMediaProbe extends Instrumentation {
         } finally {
             input.delete();
             output.delete();
+            word.delete();
+            text.delete();
             directory.delete();
             finish(passed ? Activity.RESULT_OK : Activity.RESULT_CANCELED, result);
         }
+    }
+
+    private static void writeZipEntry(java.util.zip.ZipOutputStream zip, String name, String content)
+            throws IOException {
+        zip.putNextEntry(new java.util.zip.ZipEntry(name));
+        zip.write(content.getBytes(StandardCharsets.UTF_8));
+        zip.closeEntry();
     }
 
     private static byte[] syntheticPdf() throws IOException {
