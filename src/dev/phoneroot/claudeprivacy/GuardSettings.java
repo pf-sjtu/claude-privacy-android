@@ -17,8 +17,9 @@ final class GuardSettings {
     static final String FIREBASE = "firebase_registrations";
     static final String FIREBASE_INSTALL = "firebase_install";
     static final String FIREBASE_PUSH = "firebase_push";
+    static final String PUSH_BINDING = "push_binding";
     private static final String[] NETWORK_KEYS = {
-        DATADOG, SENTRY, SEGMENT, FIRST_PARTY, FIREBASE_INSTALL, FIREBASE_PUSH
+        DATADOG, SENTRY, SEGMENT, FIRST_PARTY, FIREBASE_INSTALL, FIREBASE_PUSH, PUSH_BINDING
     };
     static final String CHECK_ONLY = "check_only";
     static final String REJECT_CAPTURE = "reject_capture";
@@ -34,7 +35,8 @@ final class GuardSettings {
     }
 
     static boolean defaultEnabled(String key) {
-        return !FIREBASE.equals(key) && !FIREBASE_INSTALL.equals(key) && !FIREBASE_PUSH.equals(key);
+        return !FIREBASE.equals(key) && !FIREBASE_INSTALL.equals(key) && !FIREBASE_PUSH.equals(key)
+                && !PUSH_BINDING.equals(key);
     }
 
     static boolean isPublishedNetworkKey(String key) {

@@ -32,6 +32,15 @@ public final class VerifiedNetworkTest {
                 "/v1/projects/example/installations") == null);
         check(VerifiedNetwork.requestKind("https", "POST", "a.claude.ai", "/v1/b") != null);
         check(VerifiedNetwork.requestKind("https", "POST", "a-cdn.claude.ai", "/v1/b") == null);
+        String channel = "/api/organizations/00000000-0000-4000-8000-000000000001/notification/channels";
+        check("PUSH_BINDING_REQUEST".equals(VerifiedNetwork.requestKind("https", "POST", "claude.ai", channel)));
+        check(GuardSettings.PUSH_BINDING.equals(VerifiedNetwork.requestRule("PUSH_BINDING_REQUEST")));
+        check(VerifiedNetwork.requestKind("https", "GET", "claude.ai", channel) == null);
+        check(VerifiedNetwork.requestKind("http", "POST", "claude.ai", channel) == null);
+        check(VerifiedNetwork.requestKind("https", "POST", "other.claude.ai", channel) == null);
+        check(VerifiedNetwork.requestKind("https", "POST", "claude.ai", channel + "/extra") == null);
+        check(VerifiedNetwork.requestKind("https", "POST", "claude.ai",
+                channel.replace("channels", "push/track_open")) == null);
         for (String host : new String[]{"browser-intake-us5-datadoghq.com", "o1158394.ingest.us.sentry.io",
                 "a-api.anthropic.com", "firebaseinstallations.googleapis.com", "fcmregistrations.googleapis.com"}) {
             check(GuardSettings.isPublishedNetworkKey(VerifiedNetwork.hostRule(host)));
@@ -40,6 +49,8 @@ public final class VerifiedNetworkTest {
         check(GuardSettings.defaultEnabled(GuardSettings.FIRST_PARTY));
         check(!GuardSettings.defaultEnabled(GuardSettings.FIREBASE_INSTALL));
         check(!GuardSettings.defaultEnabled(GuardSettings.FIREBASE_PUSH));
+        check(!GuardSettings.defaultEnabled(GuardSettings.PUSH_BINDING));
+        check(GuardSettings.isPublishedNetworkKey(GuardSettings.PUSH_BINDING));
         System.out.println("Exact request boundaries and retained risk verification passed.");
     }
 

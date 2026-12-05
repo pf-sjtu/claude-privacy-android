@@ -67,14 +67,19 @@ public final class GuardProvider extends ContentProvider {
             case SIFT_ID: case SIFT_RADIO: case SIFT_BUILD: case SIFT_ADDRESSES: case SIFT_APPS:
             case SIFT_BATCH: case SIFT_BATCH_ID: case SIFT_BATCH_RADIO: case SIFT_BATCH_BUILD:
             case SIFT_BATCH_ADDRESSES: case SIFT_BATCH_APPS: case SIFT_BATCH_APPS_EMPTY: case FID_CREATE: case FID_REFRESH:
-            case FCM_TOPIC: case FCM_TOKEN:
+            case FCM_TOPIC: case FCM_TOKEN: case FCM_TOKEN_CACHE_PATH: case FCM_TOKEN_REFRESH_PATH:
+            case FCM_TOKEN_FAILED: case FCM_NEW_TOKEN_CALLBACK: case FCM_MESSAGE_RECEIVED:
+            case PUSH_BINDING_BUILD: case PUSH_BINDING_SERIALIZED: case PUSH_BINDING_PROTOCOL:
+            case PUSH_BINDING_HTTP_2XX:
+            case PUSH_BINDING_HTTP_OTHER:
             case SIFT_BODY_ENCODED: case SIFT_BODY_LINKED: case SIFT_DIRECT_POST: case SIFT_HTTP_2XX: case SIFT_HTTP_OTHER:
             case SIFT_HTTP_ADDRESSES: case SIFT_HTTP_BUILD: case SIFT_HTTP_ID: case SIFT_HTTP_RADIO:
             case SIFT_HTTP_APPS: case SIFT_SDK_SUBMIT: case SIFT_SDK_NO_STATUS: case SIFT_SDK_HTTP_2XX:
             case SIFT_SDK_HTTP_OTHER: case SIFT_SDK_HTTP_ADDRESSES: case SIFT_SDK_HTTP_BUILD:
             case SIFT_SDK_HTTP_ID: case SIFT_SDK_HTTP_RADIO: case SIFT_SDK_HTTP_APPS:
                 return outcome == PrivacyLog.Outcome.OBSERVED;
-            case SENTRY: case SEGMENT: case FIREBASE: case FIREBASE_INSTALL: case FIREBASE_PUSH: case FIRST_PARTY_REQUEST: case SEGMENT_REQUEST:
+            case SENTRY: case SEGMENT: case FIREBASE: case FIREBASE_INSTALL: case FIREBASE_PUSH:
+            case FIRST_PARTY_REQUEST: case SEGMENT_REQUEST: case PUSH_BINDING_REQUEST:
                 return outcome == PrivacyLog.Outcome.OBSERVED || outcome == PrivacyLog.Outcome.BLOCKED;
             default: return false;
         }

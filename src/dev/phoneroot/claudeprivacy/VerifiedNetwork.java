@@ -5,8 +5,10 @@ import java.util.Set;
 
 import java.io.IOException;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Locale;
 import java.util.List;
+import java.util.regex.Pattern;
 
 import de.robv.android.xposed.XC_MethodHook;
 import de.robv.android.xposed.XposedHelpers;
@@ -19,8 +21,12 @@ final class VerifiedNetwork {
     private static final ThreadLocal<Set<String>> encoding = new ThreadLocal<>();
     private static final BodyEvidence bodies = new BodyEvidence();
     private static final BodyEvidence pendingUploads = new BodyEvidence();
+    private static final BodyEvidence pushExchanges = new BodyEvidence();
     private static final String CHECKED_APPS = "checked_app_list";
     private static final String SIFT_ROUTE = "v3/accounts/{account}/mobile_events";
+    private static final Pattern PUSH_CHANNEL_ROUTE = Pattern.compile("/api/organizations/"
+            + "[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}/notification/channels");
+    private static final ThreadLocal<Boolean> tokenLookup = new ThreadLocal<>();
 
     private VerifiedNetwork() {}
 
@@ -39,6 +45,9 @@ final class VerifiedNetwork {
         if (!"https".equals(scheme) || !"POST".equals(method) || path == null) return null;
         if ("claude.ai".equalsIgnoreCase(host) && "/api/event_logging/v2/batch".equals(path)) {
             return "FIRST_PARTY_REQUEST";
+        }
+        if ("claude.ai".equalsIgnoreCase(host) && PUSH_CHANNEL_ROUTE.matcher(path).matches()) {
+            return "PUSH_BINDING_REQUEST";
         }
         if (("a-api.anthropic.com".equalsIgnoreCase(host) || "a.claude.ai".equalsIgnoreCase(host))
                 && "/v1/b".equals(path)) {
@@ -69,14 +78,105 @@ final class VerifiedNetwork {
         guard.safeHook(() -> hookOuterBatch(loader, guard), "Sift outer upload batch");
         guard.safeHook(() -> hookBodyEncoding(loader, guard), "Sift body correlation");
         guard.safeHook(() -> hookSiftUpload(loader, guard), "Sift upload outcome");
-        guard.safeHook(() -> XposedHelpers.findAndHookMethod(
-                "com.google.firebase.messaging.FirebaseMessaging", loader, "B", new XC_MethodHook() {
-                    @Override protected void beforeHookedMethod(MethodHookParam call) {
-                        guard.observe("FCM_TOKEN");
-                    }
-                }), "Firebase token access");
+        guard.safeHook(() -> hookFirebaseToken(loader, guard), "Firebase token access");
+        guard.safeHook(() -> hookPushBinding(loader, guard), "Claude push binding");
+        guard.safeHook(() -> hookPushExchange(loader, guard), "Claude push HTTP response");
+        guard.safeHook(() -> hookPushDelivery(loader, guard), "Claude push delivery");
         guard.safeHook(() -> hookSerializer(loader, guard, "j60.f", "j60.g"), "Sift device serializer");
         guard.safeHook(() -> hookSerializer(loader, guard, "j60.b", "j60.c"), "Sift app state serializer");
+    }
+
+    private static void hookPushExchange(ClassLoader loader, GuardEntry guard) {
+        Class<?> exchange = XposedHelpers.findClass("b86.b", loader);
+        XposedHelpers.findAndHookMethod(exchange, "L", XposedHelpers.findClass("q01.bn", loader),
+                new XC_MethodHook() {
+                    @Override protected void afterHookedMethod(MethodHookParam call) {
+                        if (call.hasThrowable()) return;
+                        try {
+                            if (!"PUSH_BINDING_REQUEST".equals(kindOf(call.args[0]))) return;
+                            pushExchanges.record(call.thisObject, Collections.emptyList());
+                            guard.observe("PUSH_BINDING_PROTOCOL");
+                        } catch (RuntimeException | LinkageError unsupported) {
+                            guard.observe("COVERAGE");
+                        }
+                    }
+                });
+        XposedHelpers.findAndHookMethod(exchange, "H", boolean.class, new XC_MethodHook() {
+            @Override protected void afterHookedMethod(MethodHookParam call) {
+                if (pushExchanges.fields(call.thisObject) == null) return;
+                if (call.hasThrowable()) {
+                    pushExchanges.take(call.thisObject);
+                    return;
+                }
+                Object headers = call.getResult();
+                if (headers == null) return; // Protocol can wait for final headers after 100 Continue.
+                try {
+                    if (XposedHelpers.getObjectField(headers, "R") != call.thisObject) return;
+                    int status = XposedHelpers.getIntField(headers, "D");
+                    if (status < 200 || status > 599 || pushExchanges.take(call.thisObject) == null) return;
+                    guard.observe(status < 300 ? "PUSH_BINDING_HTTP_2XX" : "PUSH_BINDING_HTTP_OTHER");
+                } catch (RuntimeException | LinkageError unsupported) {
+                    guard.observe("COVERAGE");
+                }
+            }
+        });
+    }
+
+    private static void hookFirebaseToken(ClassLoader loader, GuardEntry guard) {
+        Class<?> messaging = XposedHelpers.findClass("com.google.firebase.messaging.FirebaseMessaging", loader);
+        XposedHelpers.findAndHookMethod(messaging, "B", new XC_MethodHook() {
+            @Override protected void beforeHookedMethod(MethodHookParam call) {
+                call.setObjectExtra("claudeprivacy.previous_token_lookup", tokenLookup.get());
+                tokenLookup.set(Boolean.TRUE);
+                guard.observe("FCM_TOKEN");
+            }
+
+            @Override protected void afterHookedMethod(MethodHookParam call) {
+                if (call.getObjectExtra("claudeprivacy.previous_token_lookup") == null) tokenLookup.remove();
+                if (call.hasThrowable()) guard.observe("FCM_TOKEN_FAILED");
+            }
+        });
+        XposedHelpers.findAndHookMethod(messaging, "K",
+                XposedHelpers.findClass("c34.j", loader), new XC_MethodHook() {
+                    @Override protected void afterHookedMethod(MethodHookParam call) {
+                        if (tokenLookup.get() == null || call.hasThrowable()) return;
+                        if (Boolean.TRUE.equals(call.getResult())) guard.observe("FCM_TOKEN_REFRESH_PATH");
+                        if (Boolean.FALSE.equals(call.getResult())) guard.observe("FCM_TOKEN_CACHE_PATH");
+                    }
+                });
+    }
+
+    private static void hookPushBinding(ClassLoader loader, GuardEntry guard) {
+        Class<?> payload = XposedHelpers.findClass("d17.w", loader);
+        XposedHelpers.findAndHookMethod("d17.j", loader, "B", String.class, payload, boolean.class,
+                XposedHelpers.findClass("p39.f", loader), new XC_MethodHook() {
+                    @Override protected void beforeHookedMethod(MethodHookParam call) {
+                        guard.observe("PUSH_BINDING_BUILD");
+                    }
+                });
+        XposedHelpers.findAndHookMethod("d17.v", loader, "serialize",
+                XposedHelpers.findClass("p93.f", loader), Object.class, new XC_MethodHook() {
+                    @Override protected void afterHookedMethod(MethodHookParam call) {
+                        if (!call.hasThrowable() && payload.isInstance(call.args[1])) {
+                            guard.observe("PUSH_BINDING_SERIALIZED");
+                        }
+                    }
+                });
+    }
+
+    private static void hookPushDelivery(ClassLoader loader, GuardEntry guard) {
+        String service = "com.anthropic.claude.firebase.fcm.AnthropicFirebaseMessagingService";
+        XposedHelpers.findAndHookMethod(service, loader, "F", new XC_MethodHook() {
+            @Override protected void beforeHookedMethod(MethodHookParam call) {
+                guard.observe("FCM_NEW_TOKEN_CALLBACK");
+            }
+        });
+        XposedHelpers.findAndHookMethod(service, loader, "D", XposedHelpers.findClass("o76.q", loader),
+                new XC_MethodHook() {
+                    @Override protected void beforeHookedMethod(MethodHookParam call) {
+                        guard.observe("FCM_MESSAGE_RECEIVED");
+                    }
+                });
     }
 
     private static void hookChain(ClassLoader loader, GuardEntry guard) {
@@ -85,24 +185,18 @@ final class VerifiedNetwork {
             @Override protected void beforeHookedMethod(MethodHookParam call) {
                 try {
                     Object input = call.args[0];
-                    Object url = XposedHelpers.getObjectField(input, "B");
-                    String kind = requestKind((String) XposedHelpers.getObjectField(url, "B"),
-                            (String) XposedHelpers.getObjectField(input, "C"),
-                            (String) XposedHelpers.getObjectField(url, "F"),
-                            (String) XposedHelpers.callMethod(url, "C"));
+                    String kind = kindOf(input);
                     List<String> fields = correlatedFields(input);
                     if (fields != null) {
                         guard.observe("SIFT_BODY_LINKED");
-                        if ("api3.siftscience.com".equalsIgnoreCase(
-                                (String) XposedHelpers.getObjectField(url, "F"))) {
+                        if ("SIFT_REQUEST".equals(kind)) {
                             guard.observe("SIFT_DIRECT_POST");
                             call.setObjectExtra("claudeprivacy.sift_fields", fields);
                         }
                     }
                     if (kind == null) return;
                     guard.observe(kind);
-                    String rule = "FIRST_PARTY_REQUEST".equals(kind) ? GuardSettings.FIRST_PARTY
-                            : "SEGMENT_REQUEST".equals(kind) ? GuardSettings.SEGMENT : null;
+                    String rule = requestRule(kind);
                     if (rule != null && guard.enabled(rule)) {
                         guard.block(kind);
                         call.setThrowable(new IOException("Local Claude privacy rule"));
@@ -114,13 +208,15 @@ final class VerifiedNetwork {
 
             @Override protected void afterHookedMethod(MethodHookParam call) {
                 Object metadata = call.getObjectExtra("claudeprivacy.sift_fields");
-                if (!(metadata instanceof List) || call.hasThrowable() || call.getResult() == null) return;
+                if (!(metadata instanceof List) || call.hasThrowable()
+                        || call.getResult() == null) return;
                 try {
                     Object response = call.getResult();
                     Object exchange = XposedHelpers.getObjectField(call.thisObject, "F");
                     if (exchange == null || exchange != XposedHelpers.getObjectField(response, "F8")
                             || call.args[0] != XposedHelpers.getObjectField(response, "X")) return;
                     int status = XposedHelpers.getIntField(response, "DX");
+                    if (status < 100 || status > 599) return;
                     guard.observe(status >= 200 && status < 300 ? "SIFT_HTTP_2XX" : "SIFT_HTTP_OTHER");
                     if (status >= 200 && status < 300) {
                         for (Object field : (List<?>) metadata) {
@@ -132,6 +228,21 @@ final class VerifiedNetwork {
                 }
             }
         });
+    }
+
+    private static String kindOf(Object request) {
+        Object url = XposedHelpers.getObjectField(request, "B");
+        return requestKind((String) XposedHelpers.getObjectField(url, "B"),
+                (String) XposedHelpers.getObjectField(request, "C"),
+                (String) XposedHelpers.getObjectField(url, "F"),
+                (String) XposedHelpers.callMethod(url, "C"));
+    }
+
+    static String requestRule(String kind) {
+        if ("FIRST_PARTY_REQUEST".equals(kind)) return GuardSettings.FIRST_PARTY;
+        if ("SEGMENT_REQUEST".equals(kind)) return GuardSettings.SEGMENT;
+        if ("PUSH_BINDING_REQUEST".equals(kind)) return GuardSettings.PUSH_BINDING;
+        return null;
     }
 
     private static List<String> correlatedFields(Object request) {

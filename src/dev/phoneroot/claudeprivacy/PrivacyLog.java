@@ -84,7 +84,18 @@ public final class PrivacyLog implements AutoCloseable {
         SIFT_SDK_HTTP_BUILD("Sift SDK 返回 2xx · 型号或构建", "SDK 回执"),
         SIFT_SDK_HTTP_ID("Sift SDK 返回 2xx · Android ID", "SDK 回执"),
         SIFT_SDK_HTTP_RADIO("Sift SDK 返回 2xx · SIM 或运营商", "SDK 回执"),
-        SIFT_SDK_HTTP_APPS("Sift SDK 返回 2xx · 应用列表", "SDK 回执");
+        SIFT_SDK_HTTP_APPS("Sift SDK 返回 2xx · 应用列表", "SDK 回执"),
+        FCM_TOKEN_CACHE_PATH("Firebase 使用缓存令牌路径", "SDK 调用"),
+        FCM_TOKEN_REFRESH_PATH("Firebase 进入令牌刷新路径", "SDK 调用"),
+        FCM_TOKEN_FAILED("Firebase 取令牌未完成", "SDK 调用"),
+        FCM_NEW_TOKEN_CALLBACK("Claude 收到令牌更新回调", "SDK 回调"),
+        FCM_MESSAGE_RECEIVED("Claude 推送服务收到消息", "SDK 回调"),
+        PUSH_BINDING_BUILD("Claude 构造推送频道注册", "请求构造"),
+        PUSH_BINDING_SERIALIZED("Claude 推送频道注册已序列化", "组织绑定序列化"),
+        PUSH_BINDING_REQUEST("Claude 推送频道注册", "请求提交"),
+        PUSH_BINDING_PROTOCOL("Claude 推送频道注册头交给协议层", "协议层"),
+        PUSH_BINDING_HTTP_2XX("Claude 推送频道注册收到 2xx", "HTTP 回执"),
+        PUSH_BINDING_HTTP_OTHER("Claude 推送频道注册收到非 2xx", "HTTP 回执");
 
         private final String label;
         private final String layer;
@@ -168,7 +179,8 @@ public final class PrivacyLog implements AutoCloseable {
         if (result == Outcome.BLOCKED && (kind == Kind.SENTRY || kind == Kind.SEGMENT
                 || kind == Kind.FIREBASE || kind == Kind.FIREBASE_INSTALL || kind == Kind.FIREBASE_PUSH
                 || kind == Kind.FIRST_PARTY_REQUEST
-                || kind == Kind.SEGMENT_REQUEST)) return "精确匹配的连接或请求被本机拒绝。";
+                || kind == Kind.SEGMENT_REQUEST || kind == Kind.PUSH_BINDING_REQUEST))
+            return "精确匹配的连接或请求被本机拒绝。";
         if ("TLS 尝试".equals(kind.layer())) return "已知主机的握手尝试；发送状态和接收端内容未核验。";
         if ("序列化".equals(kind.layer())) return "Sift 单条事件序列化时字段非空。这个阶段也用于本地去重。";
         if (kind == Kind.SIFT_BATCH_APPS_EMPTY) return "这次核对的设备条目没有非空应用列表；不能推广到其他批次。";
@@ -183,6 +195,12 @@ public final class PrivacyLog implements AutoCloseable {
             return "观察到精确的 Firebase 路由构造；未记录标识，也未核验发出或绑定。";
         }
         if (kind == Kind.FCM_TOKEN) return "应用调用 SDK 获取令牌。可能命中现有缓存，未读取或记录令牌值。";
+        if (kind == Kind.FCM_TOKEN_CACHE_PATH) return "SDK 判定已有令牌可用。此调用没有进入 SDK 的注册分支。";
+        if (kind == Kind.FCM_TOKEN_REFRESH_PATH) return "SDK 判定需要刷新，可能复用正在进行的任务。此记录不证明新注册。";
+        if (kind == Kind.FCM_NEW_TOKEN_CALLBACK) return "消息服务收到令牌更新回调。账号绑定结果另行记录。";
+        if (kind == Kind.FCM_MESSAGE_RECEIVED) return "消息到达 Claude 服务。Android 实际展示状态需另查。";
+        if (kind == Kind.PUSH_BINDING_SERIALIZED)
+            return "已核验的注册结构包含令牌、通知授权、设备形态、时区等字段。未记录字段值。";
         if ("请求提交".equals(kind.layer())) return "已匹配请求链入口；未记录请求正文，接收侧结果未知。";
         if (kind == Kind.DIAGNOSTIC && result == Outcome.OBSERVED) return "指定诊断主机的握手尝试；本模块未在此处拒绝。";
         if (kind == Kind.DIAGNOSTIC && result == Outcome.BLOCKED) return "指定诊断连接被本机规则拒绝。";

@@ -364,6 +364,9 @@ public final class PrivacyActivity extends Activity {
         addToggle(diag, "Firebase 推送注册阻断", "仅控制 Claude 主进程访问注册服务。现有绑定和系统推送仍由系统管理。",
                 GuardSettings.get(this, GuardSettings.FIREBASE_PUSH),
                 value -> changeSetting(GuardSettings.FIREBASE_PUSH, Kind.FIREBASE_PUSH, value));
+        addToggle(diag, "Claude 推送频道绑定阻断", "拒绝已核验版本的组织频道注册。可能影响推送，已有绑定仍可能有效。",
+                GuardSettings.get(this, GuardSettings.PUSH_BINDING),
+                value -> changeSetting(GuardSettings.PUSH_BINDING, Kind.PUSH_BINDING_REQUEST, value));
         body.addView(diag);
         body.addView(cardText("账号、共享和连接器在 Claude 内管理。使用同一云端账号仍可关联已提交内容。"));
     }
