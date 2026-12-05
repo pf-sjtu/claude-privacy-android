@@ -513,6 +513,10 @@ public final class PrivacyActivity extends Activity {
                 value -> changeSetting(GuardSettings.SEGMENT, Kind.SEGMENT, value));
         addToggle(diag, "第一方事件阻断", "仅当前核验版本的行为事件 POST 路由。", GuardSettings.get(this, GuardSettings.FIRST_PARTY),
                 value -> changeSetting(GuardSettings.FIRST_PARTY, Kind.FIRST_PARTY_REQUEST, value));
+        addToggle(diag, "减少启动请求的语言偏好",
+                "启动时只发送首选语言和明确指定的文字体系，省去地区和候选语言。",
+                GuardSettings.get(this, GuardSettings.STARTUP_LANGUAGE),
+                value -> changeSetting(GuardSettings.STARTUP_LANGUAGE, Kind.STARTUP_LANGUAGE_SETTING, value));
         addToggle(diag, "Firebase 安装服务阻断", "仅控制 Claude 主进程访问安装服务，可能影响依赖安装实例的功能。",
                 GuardSettings.get(this, GuardSettings.FIREBASE_INSTALL),
                 value -> changeSetting(GuardSettings.FIREBASE_INSTALL, Kind.FIREBASE_INSTALL, value));
