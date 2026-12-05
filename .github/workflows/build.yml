@@ -23,7 +23,20 @@ jobs:
           distribution: temurin
           java-version: "17"
       - name: Install pinned Android SDK components
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+        run: |
+          sdk="$RUNNER_TEMP/android-sdk"
+          archive="$RUNNER_TEMP/android-commandline.zip"
+          curl --fail --silent --show-error --location --retry 3 --max-time 180 \
+            https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip \
+            --output "$archive"
+          printf '%s  %s\n' 2d2d50857e4eb553af5a6dc3ad507a17adf43d115264b1afc116f95c92e5e258 "$archive" | sha256sum --check
+          mkdir -p "$sdk"
+          unzip -q "$archive" -d "$sdk"
+          manager="$sdk/cmdline-tools/bin/sdkmanager"
+          set +o pipefail
+          yes | "$manager" --sdk_root="$sdk" --licenses > /dev/null
+          "$manager" --sdk_root="$sdk" "platforms;android-35" "build-tools;35.0.0"
+          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
       - name: Run JVM tests and build the test APK
         run: |
           bash build.sh dist/ClaudePrivacy-ci.apk
