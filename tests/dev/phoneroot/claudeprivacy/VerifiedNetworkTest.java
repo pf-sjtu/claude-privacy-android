@@ -43,6 +43,22 @@ public final class VerifiedNetworkTest {
         check(!VerifiedNetwork.matchesSegmentWeb("https", "POST", "a.claude.ai.example", -1, null, "/v1/b"));
         check(!VerifiedNetwork.matchesSegmentWeb("https", "POST", "a.claude.ai", -1, null, "/v1/%62"));
         check(!VerifiedNetwork.matchesSegmentWeb("https", "POST", "a.claude.ai", -1, null, "/v1/b/other"));
+        check("PDF_VIEWER_RESPONSE".equals(VerifiedNetwork.pdfPreviewKind("http", "GET",
+                "pdfproxy.local", -1, null, "/viewer.html", true)));
+        check(VerifiedNetwork.pdfPreviewKind("http", "GET", "pdfproxy.local", 80, null, "/viewer.html", false) == null);
+        check(VerifiedNetwork.pdfPreviewKind("http", "GET", "pdfproxy.local", 80, null, "/document.pdf", true) == null);
+        String pdfScript = "/npm/pdfjs-dist@3.11.174/build/pdf.min.js";
+        String pdfWorker = "/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js";
+        check("PDF_SCRIPT_REQUEST".equals(VerifiedNetwork.pdfPreviewKind("https", "GET",
+                "cdn.jsdelivr.net", -1, null, pdfScript, false)));
+        check("PDF_SCRIPT_RESPONSE".equals(VerifiedNetwork.pdfPreviewKind("https", "GET",
+                "CDN.JSDELIVR.NET", 443, null, pdfWorker, true)));
+        check(VerifiedNetwork.pdfPreviewKind("https", "GET", "cdn.jsdelivr.net.example", -1, null, pdfScript, false) == null);
+        check(VerifiedNetwork.pdfPreviewKind("https", "GET", "cdn.jsdelivr.net", 8443, null, pdfScript, false) == null);
+        check(VerifiedNetwork.pdfPreviewKind("https", "GET", "cdn.jsdelivr.net", -1, "user", pdfScript, false) == null);
+        check(VerifiedNetwork.pdfPreviewKind("http", "GET", "cdn.jsdelivr.net", -1, null, pdfScript, false) == null);
+        check(VerifiedNetwork.pdfPreviewKind("https", "POST", "cdn.jsdelivr.net", -1, null, pdfScript, false) == null);
+        check(VerifiedNetwork.pdfPreviewKind("https", "GET", "cdn.jsdelivr.net", -1, null, "/npm/other.js", false) == null);
         String channel = "/api/organizations/00000000-0000-4000-8000-000000000001/notification/channels";
         check("PUSH_BINDING_REQUEST".equals(VerifiedNetwork.requestKind("https", "POST", "claude.ai", channel)));
         check(GuardSettings.PUSH_BINDING.equals(VerifiedNetwork.requestRule("PUSH_BINDING_REQUEST")));

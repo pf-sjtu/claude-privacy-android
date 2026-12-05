@@ -80,9 +80,28 @@ fi
 export ZTE_CLAUDE_PRIVACY_SIGN_PASS
 
 mkdir "$work/classes" "$work/tests" "$work/dex"
+manifest="$module/AndroidManifest.xml"
+source_code="$(sed -nE 's/.*android:versionCode="([0-9]+)".*/\1/p' "$manifest")"
+source_name="$(sed -nE 's/.*android:versionName="([0-9.]+)".*/\1/p' "$manifest")"
+version_code="${CLAUDE_PRIVACY_VERSION_CODE:-$source_code}"
+version_name="${CLAUDE_PRIVACY_VERSION_NAME:-$source_name}"
+if [[ ! "$version_code" =~ ^[1-9][0-9]{0,9}$ || "$version_code" -gt 2100000000
+    || ! "$version_name" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    printf 'Invalid Android module version.\n' >&2
+    exit 2
+fi
+sed -E "s/android:versionCode=\"[0-9]+\"/android:versionCode=\"$version_code\"/; s/android:versionName=\"[0-9.]+\"/android:versionName=\"$version_name\"/" \
+    "$manifest" > "$work/AndroidManifest.xml"
+cat > "$work/BuildVersion.java" <<EOF
+package dev.phoneroot.claudeprivacy;
+final class BuildVersion {
+    private BuildVersion() {}
+    static final int CODE = $version_code;
+}
+EOF
 sources=("$module"/src/dev/phoneroot/claudeprivacy/*.java)
 tests=("$module"/tests/dev/phoneroot/claudeprivacy/*Test.java)
-javac --release 8 -Xlint:-options -classpath "$sdk:$api" -d "$work/classes" "${sources[@]}"
+javac --release 8 -Xlint:-options -classpath "$sdk:$api" -d "$work/classes" "${sources[@]}" "$work/BuildVersion.java"
 javac --release 8 -Xlint:-options -classpath "$work/classes:$sdk:$api" -d "$work/tests" "${tests[@]}"
 for test in "${tests[@]}"; do
     class="$(basename "$test" .java)"
@@ -92,7 +111,7 @@ jar cf "$work/classes.jar" -C "$work/classes" .
 "${dexer[@]}" --release --min-api 30 --lib "$sdk" \
     --classpath "$api" --output "$work/dex" "$work/classes.jar"
 
-"$aapt" package -M "$module/AndroidManifest.xml" -S "$module/res" -A "$module/assets" \
+"$aapt" package -M "$work/AndroidManifest.xml" -S "$module/res" -A "$module/assets" \
     -I "$sdk" -F "$work/unsigned.apk"
 (cd "$work/dex" && "$aapt" add "$work/unsigned.apk" classes.dex)
 "$zipalign" -f 4 "$work/unsigned.apk" "$work/aligned.apk"
@@ -110,6 +129,8 @@ fi
     --min-sdk-version 30 --max-sdk-version 30 "$work/signed.apk"
 "$zipalign" -c 4 "$work/signed.apk"
 bash "$module/tests/verify-apk.sh" "$aapt" "$work/signed.apk"
+badging="$("$aapt" dump badging "$work/signed.apk")"
+grep -Fq "versionCode='$version_code' versionName='$version_name'" <<< "$badging"
 "$aapt" dump permissions "$work/signed.apk"
 cp "$work/signed.apk" "$output"
 sha256sum "$output"

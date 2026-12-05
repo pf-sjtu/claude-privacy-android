@@ -94,6 +94,7 @@ final class VerifiedNetwork {
         SentryEvidence.install(loader, guard);
         guard.safeHook(Point.REQUESTS, () -> hookChain(loader, guard));
         guard.safeHook(Point.SEGMENT_WEB, () -> hookSegmentWeb(loader, guard));
+        guard.safeHook(Point.PDF_PREVIEW, () -> hookPdfPreview(loader, guard));
         guard.safeHook(Point.DATADOG_BATCH, () -> hookDatadogBatch(loader, guard));
         guard.safeHook(Point.FIRST_PARTY_BATCH, () -> hookFirstPartyEncoding(loader, guard));
         guard.safeHook(Point.SIFT_BATCH, () -> hookOuterBatch(loader, guard));
@@ -132,6 +133,39 @@ final class VerifiedNetwork {
                         } else {
                             guard.observe(kind);
                         }
+                    }
+                });
+    }
+
+    static String pdfPreviewKind(String scheme, String method, String host, int port,
+                                 String userInfo, String path, boolean suppliedResponse) {
+        if (userInfo != null || !"GET".equals(method)) return null;
+        if ("http".equals(scheme) && (port == -1 || port == 80)
+                && "pdfproxy.local".equalsIgnoreCase(host) && "/viewer.html".equals(path)) {
+            return suppliedResponse ? "PDF_VIEWER_RESPONSE" : null;
+        }
+        if ("https".equals(scheme) && (port == -1 || port == 443)
+                && "cdn.jsdelivr.net".equalsIgnoreCase(host)
+                && ("/npm/pdfjs-dist@3.11.174/build/pdf.min.js".equals(path)
+                || "/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js".equals(path))) {
+            return suppliedResponse ? "PDF_SCRIPT_RESPONSE" : "PDF_SCRIPT_REQUEST";
+        }
+        return null;
+    }
+
+    private static void hookPdfPreview(ClassLoader loader, GuardEntry guard) {
+        XposedHelpers.findAndHookMethod("h29.bk", loader, "shouldInterceptRequest",
+                WebView.class, WebResourceRequest.class, new XC_MethodHook() {
+                    @Override protected void afterHookedMethod(MethodHookParam param) {
+                        if (param.hasThrowable()) return;
+                        WebResourceRequest request = (WebResourceRequest) param.args[1];
+                        if (request == null) return;
+                        Uri url = request.getUrl();
+                        if (url == null) return;
+                        String kind = pdfPreviewKind(url.getScheme(), request.getMethod(), url.getHost(),
+                                url.getPort(), url.getEncodedUserInfo(), url.getEncodedPath(),
+                                param.getResult() instanceof WebResourceResponse);
+                        if (kind != null) guard.observe(kind);
                     }
                 });
     }

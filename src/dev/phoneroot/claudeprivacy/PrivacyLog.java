@@ -101,6 +101,9 @@ public final class PrivacyLog implements AutoCloseable {
         FP_EVENT_UNKNOWN("第一方批次 · 事件类型未归类", "第一方批次字段"),
         SEGMENT_REQUEST("Segment 批量事件", "请求提交"),
         SEGMENT_WEB_REQUEST("内嵌网页的使用统计", "网页请求"),
+        PDF_VIEWER_RESPONSE("打开 PDF 预览页", "应用内响应"),
+        PDF_SCRIPT_RESPONSE("PDF 预览脚本由应用提供响应", "应用内响应"),
+        PDF_SCRIPT_REQUEST("PDF 预览请求 jsDelivr 脚本", "网页请求"),
         SIFT_REQUEST("Sift 风控事件", "请求提交"),
         SIFT_ID("Sift · Android ID", "序列化"),
         SIFT_RADIO("Sift · SIM 或运营商", "序列化"),
@@ -240,6 +243,7 @@ public final class PrivacyLog implements AutoCloseable {
     }
 
     public static Status status(Kind kind, Outcome result) {
+        if (kind == Kind.PDF_VIEWER_RESPONSE && result == Outcome.OBSERVED) return Status.INFO;
         if (result == Outcome.BLOCKED || ((kind == Kind.PHOTO || kind == Kind.VIDEO
                 || kind == Kind.VIDEO_MUTED || kind == Kind.DOCUMENT)
                 && result == Outcome.SUCCEEDED)) return Status.HANDLED;
@@ -289,6 +293,9 @@ public final class PrivacyLog implements AutoCloseable {
         if (kind == Kind.COVERAGE) return "有观察点安装失败、运行时形状不匹配或版本尚未核验。可查看覆盖面板与相关运行日志。";
         if (kind == Kind.SEGMENT_WEB_REQUEST) return result == Outcome.BLOCKED
                 ? "模块已在本机拒绝这次网页请求。" : "网页尝试连接已知统计入口，送达情况未知。";
+        if (kind == Kind.PDF_VIEWER_RESPONSE) return "预览页由 Claude 的网页组件直接提供响应。";
+        if (kind == Kind.PDF_SCRIPT_RESPONSE) return "应用为已知 PDF 脚本提供了响应，脚本来源和网络状态未验证。";
+        if (kind == Kind.PDF_SCRIPT_REQUEST) return "该脚本请求交由网页组件继续处理，可能使用缓存，是否外连仍待核验。";
         if (result == Outcome.BLOCKED && (kind == Kind.SENTRY || kind == Kind.SEGMENT
                 || kind == Kind.FIREBASE || kind == Kind.FIREBASE_INSTALL || kind == Kind.FIREBASE_PUSH
                 || kind == Kind.FIRST_PARTY_REQUEST

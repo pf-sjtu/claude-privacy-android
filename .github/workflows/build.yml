@@ -2,6 +2,7 @@ name: Build and test Android module
 
 on:
   push:
+    branches: ['**']
   pull_request:
   workflow_dispatch:
 
@@ -12,6 +13,8 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    outputs:
+      release_version: ${{ steps.version.outputs.name }}
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -37,14 +40,97 @@ jobs:
           yes | "$manager" --sdk_root="$sdk" --licenses > /dev/null
           "$manager" --sdk_root="$sdk" "platforms;android-35" "build-tools;35.0.0"
           echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+      - name: Compute the release version
+        id: version
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          code=$((31 + GITHUB_RUN_NUMBER))
+          printf 'code=%s\nname=1.9.%s\n' "$code" "$((code - 10))" >> "$GITHUB_OUTPUT"
       - name: Run JVM tests and build the test APK
+        if: steps.version.outcome == 'skipped'
         run: |
           bash build.sh dist/ClaudePrivacy-ci.apk
           (cd dist && sha256sum ClaudePrivacy-ci.apk > SHA256SUMS)
       - name: Upload test build
+        if: steps.version.outcome == 'skipped'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: claude-privacy-ci
           path: dist/
           if-no-files-found: error
           retention-days: 14
+      - name: Run JVM tests and build the signed release APK
+        if: steps.version.outcome == 'success'
+        env:
+          CLAUDE_PRIVACY_VERSION_CODE: ${{ steps.version.outputs.code }}
+          CLAUDE_PRIVACY_VERSION_NAME: ${{ steps.version.outputs.name }}
+          RELEASE_KEY_B64: ${{ secrets.CLAUDE_PRIVACY_RELEASE_KEY_B64 }}
+          ZTE_CLAUDE_PRIVACY_SIGN_PASS: ${{ secrets.CLAUDE_PRIVACY_RELEASE_KEY_PASSWORD }}
+          RELEASE_CERT_SHA256: ${{ vars.CLAUDE_PRIVACY_RELEASE_CERT_SHA256 }}
+        run: |
+          : "${RELEASE_KEY_B64:?Configure the release signing keystore}"
+          : "${ZTE_CLAUDE_PRIVACY_SIGN_PASS:?Configure the release signing password}"
+          : "${RELEASE_CERT_SHA256:?Configure the release certificate fingerprint}"
+          umask 077
+          key="$(mktemp "$RUNNER_TEMP/claude-release-key.XXXXXX")"
+          trap 'rm -f -- "$key"' EXIT
+          printf '%s' "$RELEASE_KEY_B64" | base64 -d > "$key"
+          unset RELEASE_KEY_B64
+          test -s "$key"
+          apk="ClaudePrivacy-$CLAUDE_PRIVACY_VERSION_NAME.apk"
+          bash build.sh "dist/$apk" "$key"
+          actual="$("$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "dist/$apk" |
+            awk -F ': ' '/^Signer #1 certificate SHA-256 digest:/ {print $2}')"
+          test "$actual" = "$RELEASE_CERT_SHA256"
+          (cd dist && sha256sum "$apk" > SHA256SUMS)
+      - name: Upload verified release files
+        if: steps.version.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: claude-privacy-release
+          path: dist/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 14
+
+  publish:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+    concurrency:
+      group: claude-privacy-release
+      cancel-in-progress: false
+    steps:
+      - name: Publish APK and checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.release_version }}
+        run: |
+          [[ "$VERSION" =~ ^1\.9\.[0-9]+$ ]]
+          tag="v$VERSION"
+          apk="ClaudePrivacy-$VERSION.apk"
+          tag_commit() {
+            gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq .object.sha
+          }
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft > "$RUNNER_TEMP/release.json"; then
+            test "$(tag_commit)" = "$GITHUB_SHA"
+            jq -e '.isDraft == false' "$RUNNER_TEMP/release.json" > /dev/null
+            gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$apk" \
+              --pattern SHA256SUMS --dir "$RUNNER_TEMP/published"
+            (cd "$RUNNER_TEMP/published" && sha256sum --check SHA256SUMS)
+            exit 0
+          fi
+          head="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
+          if [[ "$head" != "$GITHUB_SHA" ]]; then
+            echo "Skipping a superseded main build."
+            exit 0
+          fi
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name claude-privacy-release --dir dist
+          (cd dist && sha256sum --check SHA256SUMS)
+          gh release create "$tag" "dist/$apk" dist/SHA256SUMS --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --title "$tag" --generate-notes --latest
+          test "$(tag_commit)" = "$GITHUB_SHA"
