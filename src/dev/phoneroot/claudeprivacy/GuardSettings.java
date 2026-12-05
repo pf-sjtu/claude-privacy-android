@@ -39,6 +39,8 @@ final class GuardSettings {
     static final String DEVICE_USAGE_OVERNIGHT = "device_usage_overnight";
     static final String DEVICE_USAGE_POWER = "device_usage_power";
     static final String DEVICE_USAGE_ACCESS = "device_usage_access";
+    static final String CLIPBOARD_SUGGESTION = "clipboard_suggestion";
+    static final String CLIPBOARD_REPORTS = "clipboard_reports";
     static final String USER_TIME_ZONE = "user_time_zone";
     static final String CALENDAR_TIME_ZONE = "calendar_time_zone";
     static final String WEB_TIME_ZONE = "web_time_zone";
@@ -55,7 +57,8 @@ final class GuardSettings {
         DEVICE_SETTINGS_APPS, DEVICE_SETTINGS_POWER, DEVICE_SETTINGS_DATA,
         DEVICE_SETTINGS_NOTIFICATIONS, DEVICE_SETTINGS_PERMISSIONS,
         DEVICE_USAGE_APPS, DEVICE_USAGE_ACTIVITY, DEVICE_USAGE_TRAFFIC, DEVICE_USAGE_STORAGE,
-        DEVICE_USAGE_NOTIFICATIONS, DEVICE_USAGE_OVERNIGHT, DEVICE_USAGE_POWER, DEVICE_USAGE_ACCESS
+        DEVICE_USAGE_NOTIFICATIONS, DEVICE_USAGE_OVERNIGHT, DEVICE_USAGE_POWER, DEVICE_USAGE_ACCESS,
+        CLIPBOARD_SUGGESTION, CLIPBOARD_REPORTS
     };
     static final String CHECK_ONLY = "check_only";
     static final String REJECT_CAPTURE = "reject_capture";

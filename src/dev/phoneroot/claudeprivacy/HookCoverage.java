@@ -56,7 +56,9 @@ final class HookCoverage {
         BROWSER_LANGUAGE("帮助页交接的语言偏好", true),
         DEVICE_STATUS("设备状态工具的结果", true),
         DEVICE_APP_SETTINGS("应用设置工具的结果", true),
-        DEVICE_USAGE_RESULT("应用用量工具的结果", true);
+        DEVICE_USAGE_RESULT("应用用量工具的结果", true),
+        CLIPBOARD_SUGGESTION("剪贴板类型自动检查", true),
+        CLIPBOARD_REPORTS("内嵌网页的复制与粘贴统计", true);
 
         final String label;
         final boolean versionSpecific;

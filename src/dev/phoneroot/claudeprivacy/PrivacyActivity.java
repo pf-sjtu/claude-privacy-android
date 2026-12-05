@@ -344,6 +344,17 @@ public final class PrivacyActivity extends Activity {
                         Permission.BLUETOOTH_ADVERTISE, Permission.NEARBY_WIFI},
                 new String[]{"身体传感器", "后台传感器", "识别活动", "扫描蓝牙", "蓝牙连接", "蓝牙广播", "附近 Wi-Fi"});
         if (PrivacyLog.installedVersion(this) == VerifiedNetwork.VERSION) {
+            section("剪贴板", "两个开关分别控制自动提示和内嵌网页统计。");
+            LinearLayout clipboard = card();
+            addToggle(clipboard, "限制自动检查剪贴板",
+                    "可能不再显示 Claude 的快捷粘贴提示。可继续在输入框内主动粘贴。",
+                    GuardSettings.get(this, GuardSettings.CLIPBOARD_SUGGESTION),
+                    value -> changeSetting(GuardSettings.CLIPBOARD_SUGGESTION, Kind.CLIPBOARD_SUGGESTION, value));
+            addToggle(clipboard, "限制内嵌网页复制与粘贴统计",
+                    "阻止已识别的两类统计事件，复制和粘贴操作仍可使用。",
+                    GuardSettings.get(this, GuardSettings.CLIPBOARD_REPORTS),
+                    value -> changeSetting(GuardSettings.CLIPBOARD_REPORTS, Kind.CLIPBOARD_REPORTS, value));
+            body.addView(clipboard);
             section("Claude 的设备工具", "默认限制下列信息。需要某一项时可单独放开，无需重启手机。");
             LinearLayout device = card();
             addToggle(device, "限制搜索本机应用", "设备工具可能无法按名字找到本机应用。",

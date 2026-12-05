@@ -61,6 +61,8 @@ public final class PrivacyLog implements AutoCloseable {
         DEVICE_USAGE_OVERNIGHT("应用用量工具 · 夜间活动", "工具结果"),
         DEVICE_USAGE_POWER("应用用量工具 · 应用电池优化状态", "工具结果"),
         DEVICE_USAGE_ACCESS("应用用量工具 · 使用情况访问授权状态", "工具结果"),
+        CLIPBOARD_SUGGESTION("剪贴板类型自动检查", "剪贴板"),
+        CLIPBOARD_REPORTS("内嵌网页复制与粘贴统计", "行为记录"),
         USER_TIME_ZONE_SETTING("调整 Claude 用户时间时区", "本机设置"),
         USER_TIME_ZONE_APPLIED("用户时间工具已使用所选时区", "工具结果"),
         USER_TIME_ZONE_PHONE("用户时间工具使用手机时区", "工具结果"),
@@ -379,6 +381,14 @@ public final class PrivacyLog implements AutoCloseable {
         if (kind == Kind.CALENDAR_TIME_AMBIGUOUS) return "请输入明确的 UTC 偏移，并确认结束时间晚于开始时间。";
         if (kind == Kind.CHAT_TIME_ZONE_UNCONFIRMED) return "编码器返回时，未核对到聊天对象上的所选时区。";
         if (kind == Kind.CHAT_TIME_ZONE_PHONE) return "聊天请求沿用 Claude 原来的时区。";
+        if (kind == Kind.CLIPBOARD_SUGGESTION) {
+            if (result == Outcome.BLOCKED) return "已跳过用于快捷粘贴提示的剪贴板类型读取。";
+            if (result == Outcome.OBSERVED) return "快捷粘贴提示调用了剪贴板检查，未记录剪贴板内容。";
+        }
+        if (kind == Kind.CLIPBOARD_REPORTS) {
+            if (result == Outcome.BLOCKED) return "已阻止已识别的复制或粘贴统计事件交给事件记录器。";
+            if (result == Outcome.OBSERVED) return "已进入复制或粘贴统计事件的构造方法，尚未验证是否发出。";
+        }
         if (kind.name().startsWith("DEVICE_STATUS_")) {
             if (result == Outcome.BLOCKED) return "设备状态工具的结果编码时已去掉此类信息。";
             if (result == Outcome.OBSERVED) return "此类信息已交给工具结果编码器，尚未验证是否发出。";

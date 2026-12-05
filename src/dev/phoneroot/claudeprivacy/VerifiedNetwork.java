@@ -112,6 +112,7 @@ final class VerifiedNetwork {
         guard.safeHook(Point.DEVICE_STATUS, () -> DeviceToolResults.installStatus(loader, guard));
         guard.safeHook(Point.DEVICE_APP_SETTINGS, () -> DeviceToolResults.installAppSettings(loader, guard));
         guard.safeHook(Point.DEVICE_USAGE_RESULT, () -> DeviceToolResults.installAppUsage(loader, guard));
+        ClipboardPrivacy.install(loader, guard);
         guard.safeHook(Point.DEVICE_APP_SEARCH, () -> hookOptionalDeviceRead(loader, guard,
                 "j85.l", "C", GuardSettings.DEVICE_APP_SEARCH, "DEVICE_APP_SEARCH",
                 Collections.emptyList(), String.class));

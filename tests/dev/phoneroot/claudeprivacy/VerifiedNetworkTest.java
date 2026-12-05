@@ -99,6 +99,11 @@ public final class VerifiedNetworkTest {
         check(GuardSettings.DATADOG.equals(VerifiedNetwork.requestRule("DD_RUM_REQUEST")));
         check(VerifiedNetwork.requestKind("https", "GET", datadogHost, "/api/v2/rum") == null);
         check(VerifiedNetwork.requestKind("https", "POST", datadogHost, "/api/v2/logs") == null);
+        check(ClipboardPrivacy.isClipboardReport("webview.paste_typed_as_text"));
+        check(ClipboardPrivacy.isClipboardReport("webview.right_click_toolbar_copy"));
+        check(!ClipboardPrivacy.isClipboardReport("webview.paste_typed_as_text.other"));
+        check(!ClipboardPrivacy.isClipboardReport("webview.selection_changed"));
+        check(!ClipboardPrivacy.isClipboardReport(null));
         System.out.println("Exact request boundaries and retained risk verification passed.");
     }
 
