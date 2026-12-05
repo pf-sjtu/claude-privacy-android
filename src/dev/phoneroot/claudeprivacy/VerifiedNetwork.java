@@ -35,6 +35,9 @@ final class VerifiedNetwork {
     private static final String FIRST_PARTY_ROUTE = "event_logging/v2/batch";
     private static final ThreadLocal<FirstPartyFrame> firstPartyEncoding = new ThreadLocal<>();
     private static final String CHECKED_APPS = "checked_app_list";
+    private static final int SIFT_REQUIRED_LIST = 1 << 13;
+    private static final int SIFT_INSTALLED_APPS = 1 << 14;
+    private static final ThreadLocal<int[]> siftDeviceWrites = new ThreadLocal<>();
     private static final String SIFT_ROUTE = "v3/accounts/{account}/mobile_events";
     private static final Pattern PUSH_CHANNEL_ROUTE = Pattern.compile("/api/organizations/"
             + "[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}/notification/channels");
@@ -105,6 +108,7 @@ final class VerifiedNetwork {
         guard.safeHook(Point.PUSH_RESPONSE, () -> hookPushExchange(loader, guard));
         guard.safeHook(Point.PUSH_DELIVERY, () -> hookPushDelivery(loader, guard));
         guard.safeHook(Point.SIFT_DEVICE, () -> hookSerializer(loader, guard, "j60.f", "j60.g"));
+        guard.safeHook(Point.SIFT_APP_ENCODING, () -> hookSiftAppEncoding(loader));
         guard.safeHook(Point.SIFT_APP, () -> hookSerializer(loader, guard, "j60.b", "j60.c"));
     }
 
@@ -580,22 +584,64 @@ final class VerifiedNetwork {
         if (fields != null) fields.add(kind);
     }
 
+    private static void hookSiftAppEncoding(ClassLoader loader) {
+        Class<?> serializer = XposedHelpers.findClass("j60.f", loader);
+        Object descriptor = XposedHelpers.callMethod(
+                XposedHelpers.getStaticObjectField(serializer, "B"), "getDescriptor");
+        Class<?> type = XposedHelpers.findClass("p92.g", loader);
+        Class<?> encoder = XposedHelpers.findClass("p90.k", loader);
+        Class<?> tree = XposedHelpers.findClass("p96.b5", loader);
+        Class<?> streaming = XposedHelpers.findClass("p96.bk", loader);
+        XC_MethodHook writes = new XC_MethodHook() {
+            @Override protected void afterHookedMethod(MethodHookParam call) {
+                int[] frame = siftDeviceWrites.get();
+                if (frame == null || call.hasThrowable() || call.args[0] != descriptor
+                        || (!tree.isInstance(call.thisObject) && !streaming.isInstance(call.thisObject))) return;
+                int index = (Integer) call.args[1];
+                if (index == 13 || index == 14) frame[0] |= 1 << index;
+            }
+        };
+        XposedHelpers.findAndHookMethod(tree, "L", type, int.class, encoder, Object.class, writes);
+        XposedHelpers.findAndHookMethod("m76.gg", loader, "L", type, int.class, encoder, Object.class, writes);
+    }
+
+    static String siftAppsEncodingKind(int writes, boolean hasApps) {
+        if (hasApps || (writes & SIFT_REQUIRED_LIST) == 0) return null;
+        return (writes & SIFT_INSTALLED_APPS) == 0 ? "SIFT_APPS_OMITTED" : "SIFT_APPS_EMPTY_ARRAY";
+    }
+
     private static void hookSerializer(ClassLoader loader, GuardEntry guard, String serializer,
                                        String model) {
         Class<?> shape = XposedHelpers.findClass(model, loader);
+        boolean device = "j60.g".equals(model);
         XposedHelpers.findAndHookMethod(serializer, loader, "serialize",
                 XposedHelpers.findClass("p93.f", loader), Object.class, new XC_MethodHook() {
+                    @Override protected void beforeHookedMethod(MethodHookParam call) {
+                        if (!device) return;
+                        call.setObjectExtra("claudeprivacy.previous_device_writes", siftDeviceWrites.get());
+                        siftDeviceWrites.set(new int[1]);
+                    }
+
                     @Override protected void afterHookedMethod(MethodHookParam call) {
+                        int[] writes = device ? siftDeviceWrites.get() : null;
+                        if (device) {
+                            int[] previous = (int[]) call.getObjectExtra("claudeprivacy.previous_device_writes");
+                            if (previous == null) siftDeviceWrites.remove();
+                            else siftDeviceWrites.set(previous);
+                        }
                         if (call.hasThrowable() || !shape.isInstance(call.args[1])) return;
                         Object payload = call.args[1];
                         try {
-                            if ("j60.g".equals(model)) {
+                            if (device) {
                                 Set<String> batch = siftBatch.get();
                                 if (batch != null) batch.add(CHECKED_APPS);
                                 if (present(payload, "L")) siftField(guard, "SIFT_ID");
                                 if (present(payload, "F") || present(payload, "G")) siftField(guard, "SIFT_RADIO");
                                 if (present(payload, "J") || present(payload, "M")) siftField(guard, "SIFT_BUILD");
-                                if (present(payload, "S")) siftField(guard, "SIFT_APPS");
+                                boolean hasApps = present(payload, "S");
+                                if (hasApps) siftField(guard, "SIFT_APPS");
+                                String appsEncoding = siftAppsEncodingKind(writes == null ? 0 : writes[0], hasApps);
+                                if (appsEncoding != null) siftField(guard, appsEncoding);
                             } else if (present(payload, "J")) {
                                 siftField(guard, "SIFT_ADDRESSES");
                             }

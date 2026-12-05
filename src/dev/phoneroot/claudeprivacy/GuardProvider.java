@@ -92,6 +92,10 @@ public final class GuardProvider extends ContentProvider {
             case SIFT_SDK_HTTP_OTHER: case SIFT_SDK_HTTP_ADDRESSES: case SIFT_SDK_HTTP_BUILD:
             case SIFT_SDK_HTTP_ID: case SIFT_SDK_HTTP_RADIO: case SIFT_SDK_HTTP_APPS:
                 return outcome == PrivacyLog.Outcome.OBSERVED;
+            case SIFT_APPS_OMITTED: case SIFT_BATCH_APPS_OMITTED:
+            case SIFT_HTTP_APPS_OMITTED: case SIFT_SDK_HTTP_APPS_OMITTED:
+            case SIFT_APPS_EMPTY_ARRAY: case SIFT_BATCH_APPS_EMPTY_ARRAY:
+            case SIFT_HTTP_APPS_EMPTY_ARRAY: case SIFT_SDK_HTTP_APPS_EMPTY_ARRAY:
             case PDF_VIEWER_RESPONSE: case PDF_SCRIPT_RESPONSE: case PDF_SCRIPT_REQUEST:
                 return outcome == PrivacyLog.Outcome.OBSERVED;
             case SENTRY: case SEGMENT: case FIREBASE: case FIREBASE_INSTALL: case FIREBASE_PUSH:

@@ -15,6 +15,10 @@ public final class VerifiedNetworkTest {
         check("SIFT_REQUEST".equals(VerifiedNetwork.requestKind("https", "POST",
                 "api3.siftscience.com", "/v3/accounts/synthetic/mobile_events")));
         check(VerifiedNetwork.hostRule("api3.siftscience.com") == null);
+        check("SIFT_APPS_OMITTED".equals(VerifiedNetwork.siftAppsEncodingKind(1 << 13, false)));
+        check(VerifiedNetwork.siftAppsEncodingKind(0, false) == null);
+        check("SIFT_APPS_EMPTY_ARRAY".equals(VerifiedNetwork.siftAppsEncodingKind((1 << 13) | (1 << 14), false)));
+        check(VerifiedNetwork.siftAppsEncodingKind(1 << 13, true) == null);
         check(VerifiedNetwork.hostRule("mtalk.google.com") == null);
         check(VerifiedNetwork.hostRule("claude.ai") == null);
         check(GuardSettings.FIREBASE_INSTALL.equals(

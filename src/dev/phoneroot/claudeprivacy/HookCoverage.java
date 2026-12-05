@@ -41,7 +41,8 @@ final class HookCoverage {
         SENTRY_TRANSPORT("Sentry 上传前拒绝", true),
         DATADOG_BATCH("Datadog 诊断内容类别", true),
         SEGMENT_WEB("内嵌网页统计请求", true),
-        PDF_PREVIEW("PDF 预览加载方式", true);
+        PDF_PREVIEW("PDF 预览加载方式", true),
+        SIFT_APP_ENCODING("风控报告的应用列表写入", true);
 
         final String label;
         final boolean versionSpecific;

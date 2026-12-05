@@ -110,6 +110,14 @@ public final class PrivacyLog implements AutoCloseable {
         SIFT_BUILD("Sift · 型号或构建信息", "序列化"),
         SIFT_ADDRESSES("Sift · 本地接口地址", "序列化"),
         SIFT_APPS("Sift · 可见应用", "序列化"),
+        SIFT_APPS_OMITTED("一条风控设备报告未写入应用列表", "序列化"),
+        SIFT_BATCH_APPS_OMITTED("风控上传批次含一条未写入应用列表的设备报告", "批次序列化"),
+        SIFT_HTTP_APPS_OMITTED("收到回应的风控请求含一条未写入应用列表的设备报告", "HTTP 回执"),
+        SIFT_SDK_HTTP_APPS_OMITTED("收到回应的风控批次含一条未写入应用列表的报告", "SDK 回执"),
+        SIFT_APPS_EMPTY_ARRAY("一条风控设备报告写入空应用列表", "序列化"),
+        SIFT_BATCH_APPS_EMPTY_ARRAY("风控上传批次含一条空应用列表的报告", "批次序列化"),
+        SIFT_HTTP_APPS_EMPTY_ARRAY("收到回应的风控请求含一条空应用列表的报告", "HTTP 回执"),
+        SIFT_SDK_HTTP_APPS_EMPTY_ARRAY("收到回应的风控批次含一条空应用列表的报告", "SDK 回执"),
         SIFT_BATCH("Sift 上传批次", "上传批次序列化"),
         SIFT_BATCH_ID("Sift 批次 · Android ID", "上传批次序列化"),
         SIFT_BATCH_RADIO("Sift 批次 · SIM 或运营商", "上传批次序列化"),
@@ -243,7 +251,9 @@ public final class PrivacyLog implements AutoCloseable {
     }
 
     public static Status status(Kind kind, Outcome result) {
-        if (kind == Kind.PDF_VIEWER_RESPONSE && result == Outcome.OBSERVED) return Status.INFO;
+        if (result == Outcome.OBSERVED
+                && (kind == Kind.PDF_VIEWER_RESPONSE || kind.name().endsWith("_APPS_OMITTED")
+                    || kind.name().endsWith("_APPS_EMPTY_ARRAY"))) return Status.INFO;
         if (result == Outcome.BLOCKED || ((kind == Kind.PHOTO || kind == Kind.VIDEO
                 || kind == Kind.VIDEO_MUTED || kind == Kind.DOCUMENT)
                 && result == Outcome.SUCCEEDED)) return Status.HANDLED;
@@ -304,6 +314,10 @@ public final class PrivacyLog implements AutoCloseable {
         if ("TLS 尝试".equals(kind.layer())) return "已知主机的握手尝试；发送状态和接收端内容未核验。";
         if ("序列化".equals(kind.layer())) return "Sift 单条事件序列化时字段非空。这个阶段也用于本地去重。";
         if (kind == Kind.SIFT_BATCH_APPS_EMPTY) return "这次核对的设备条目没有非空应用列表；不能推广到其他批次。";
+        if (kind.name().endsWith("_APPS_OMITTED"))
+            return "核对到至少一条设备报告未写入应用列表字段。其他报告与其他应用查询仍需单独核验。";
+        if (kind.name().endsWith("_APPS_EMPTY_ARRAY"))
+            return "核对到至少一条设备报告写入了空数组。未记录应用名称或其他字段值。";
         if (kind == Kind.SIFT_BODY_ENCODED) return "Sift 外层上传批次已关联到交给请求构建器的压缩对象。";
         if (kind == Kind.SIFT_BODY_LINKED) return "同一个框架请求体对象包含 Sift 上传批次；尚无发送或回执证据。";
         if (kind == Kind.SIFT_SDK_SUBMIT) return "同一压缩体进入 Sift SDK 发送方法；网络交换是否开始待核验。";
