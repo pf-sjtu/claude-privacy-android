@@ -1,11 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="dev.phoneroot.claudeprivacy" android:versionCode="19" android:versionName="1.9.9">
+    package="dev.phoneroot.claudeprivacy" android:versionCode="21" android:versionName="1.9.11">
     <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="30"/>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <queries>
         <package android:name="com.anthropic.claude"/>
+        <intent>
+            <action android:name="android.intent.action.GET_CONTENT"/>
+            <data android:mimeType="*/*"/>
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.OPEN_DOCUMENT"/>
+            <data android:mimeType="*/*"/>
+        </intent>
     </queries>
     <application android:label="Claude 隐私" android:allowBackup="false"
         android:theme="@style/PrivacyTheme" android:icon="@drawable/privacy_icon">

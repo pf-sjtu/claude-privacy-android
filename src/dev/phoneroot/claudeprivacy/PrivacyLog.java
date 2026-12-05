@@ -27,6 +27,8 @@ public final class PrivacyLog implements AutoCloseable {
         MICROPHONE("麦克风", "Android"),
         NOTIFICATION("通知", "Android"),
         MEDIA_ACCESS("媒体访问", "Android"),
+        MEDIA_SOURCE_DOCUMENT("系统选择器返回文件", "文件来源"),
+        MEDIA_SOURCE_CONTENT("其他应用返回文件", "文件来源"),
         HEALTH("健康", "Android"),
         PHOTO("照片净化", "文件交接"),
         VIDEO("视频净化", "文件交接"),

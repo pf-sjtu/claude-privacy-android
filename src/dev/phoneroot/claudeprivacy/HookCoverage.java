@@ -8,7 +8,7 @@ import android.os.Bundle;
 final class HookCoverage {
     private static final String STORE = "hook_coverage";
     private static final int REVISION = 1;
-    static final int MODULE_VERSION = 19;
+    static final int MODULE_VERSION = 21;
 
     enum Point {
         LIFECYCLE("启动与前后台"),

@@ -1,11 +1,15 @@
 package dev.phoneroot.claudeprivacy;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ClipDescription;
+import android.content.ComponentName;
 import android.content.ContentResolver;
 import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.Gravity;
@@ -22,12 +26,14 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.Locale;
+import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public final class PrivatePickerActivity extends Activity {
-    private static final int PICK_SOURCE = 60;
+    private static final int PICK_DOCUMENT = 60;
+    private static final int PICK_CONTENT = 61;
     private static final int LIMIT = 8;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private boolean checking;
@@ -58,16 +64,12 @@ public final class PrivatePickerActivity extends Activity {
         ArrayList<Uri> prepared = checking ? new ArrayList<>() : PreparedAttachments.read(this);
         if (matchesRequest(prepared)) {
             render("已准备 " + prepared.size() + " 个附件", "将本机处理后的副本加入当前对话。",
-                    false, "添加已准备附件", () -> addPrepared(prepared), "选择其他文件", this::pick);
+                    false, "添加已准备附件", () -> addPrepared(prepared), "选择其他文件", this::showSources);
             return;
         }
-        render("保护附件", "照片与视频先在本机生成干净副本，随后才交给 Claude。", false,
-                "打开文件选择器", this::pick, null, null);
-        if (state == null) {
-            pick();
-        } else if (state.getBoolean("working")) {
-            render("请重新选择", "应用恢复时未保留处理中的文件。原文件保持原样。", false);
-        }
+        if (state != null && state.getBoolean("working")) {
+            showSources("应用恢复时未保留处理中的文件，请重新选择。");
+        } else showSources();
     }
 
     private boolean working;
@@ -114,8 +116,7 @@ public final class PrivatePickerActivity extends Activity {
             deliver(prepared);
             return;
         }
-        render("暂存附件已更新或不可用", "你可以重新选择文件。", false,
-                "打开文件选择器", this::pick, null, null);
+        showSources("暂存附件已更新或不可用，你可以重新选择文件。");
     }
 
     @Override protected void onSaveInstanceState(Bundle state) {
@@ -123,8 +124,48 @@ public final class PrivatePickerActivity extends Activity {
         super.onSaveInstanceState(state);
     }
 
-    private void pick() {
-        Intent request = new Intent(Intent.ACTION_OPEN_DOCUMENT)
+    private void showSources() {
+        showSources("文件会在本机处理后交给 Claude。");
+    }
+
+    private void showSources(String message) {
+        render("保护附件", message, false, "浏览本机文件", () -> pick(PICK_DOCUMENT),
+                "从其他应用选择", () -> pick(PICK_CONTENT));
+    }
+
+    private void pick(int source) {
+        if (source == PICK_DOCUMENT) {
+            launch(fileRequest(Intent.ACTION_OPEN_DOCUMENT), source);
+            return;
+        }
+        Intent request = fileRequest(Intent.ACTION_GET_CONTENT);
+        PackageManager packages = getPackageManager();
+        List<ResolveInfo> resolved = packages.queryIntentActivities(request, PackageManager.MATCH_DEFAULT_ONLY);
+        ArrayList<ComponentName> targets = new ArrayList<>();
+        ArrayList<CharSequence> names = new ArrayList<>();
+        ResolveInfo system = packages.resolveActivity(fileRequest(Intent.ACTION_OPEN_DOCUMENT),
+                PackageManager.MATCH_DEFAULT_ONLY);
+        String systemPackage = system != null && system.activityInfo != null
+                ? system.activityInfo.packageName : "";
+        for (ResolveInfo info : resolved) {
+            if (info.activityInfo == null) continue;
+            String name = info.activityInfo.packageName;
+            if (getPackageName().equals(name) || systemPackage.equals(name)) continue;
+            targets.add(new ComponentName(name, info.activityInfo.name));
+            names.add(info.loadLabel(packages));
+        }
+        if (targets.isEmpty()) {
+            showSources("没有其他应用提供此类文件，可尝试浏览本机文件或从来源应用分享给 Claude 隐私。");
+            return;
+        }
+        new AlertDialog.Builder(this).setTitle("选择文件来源")
+                .setItems(names.toArray(new CharSequence[0]), (dialog, index) ->
+                        launch(request.setComponent(targets.get(index)), PICK_CONTENT))
+                .setNegativeButton("取消", null).show();
+    }
+
+    private Intent fileRequest(String action) {
+        Intent request = new Intent(action)
                 .addCategory(Intent.CATEGORY_OPENABLE)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         String type = getIntent().getType();
@@ -133,25 +174,31 @@ public final class PrivatePickerActivity extends Activity {
         if (mimes != null) request.putExtra(Intent.EXTRA_MIME_TYPES, mimes);
         request.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,
                 getIntent().getBooleanExtra(Intent.EXTRA_ALLOW_MULTIPLE, false));
+        return request;
+    }
+
+    private void launch(Intent request, int source) {
         try {
-            startActivityForResult(request, PICK_SOURCE);
-        } catch (ActivityNotFoundException missing) {
-            render("无法选择文件", "Android 文件选择器不可用。", false);
+            startActivityForResult(request, source);
+        } catch (ActivityNotFoundException | SecurityException unavailable) {
+            showSources("该文件来源不可用，可以试试另一个入口。");
         }
     }
 
     @Override protected void onActivityResult(int requestCode, int result, Intent data) {
         super.onActivityResult(requestCode, result, data);
-        if (requestCode != PICK_SOURCE) return;
+        if (requestCode != PICK_DOCUMENT && requestCode != PICK_CONTENT) return;
         if (result != RESULT_OK || data == null) {
-            finish();
+            showSources("没有收到文件，可以重新选择。");
             return;
         }
         ArrayList<Uri> sources = collect(data, false);
         if (sources.isEmpty()) {
-            render("无法处理这批附件", "请一次选择 1 到 8 个文件。", false);
+            showSources("文件来源没有返回可用文件，请一次选择 1 到 8 个文件。");
             return;
         }
+        record(requestCode == PICK_DOCUMENT ? PrivacyLog.Kind.MEDIA_SOURCE_DOCUMENT
+                : PrivacyLog.Kind.MEDIA_SOURCE_CONTENT, PrivacyLog.Outcome.OBSERVED);
         begin(sources);
     }
 
@@ -225,7 +272,9 @@ public final class PrivatePickerActivity extends Activity {
             runOnUiThread(() -> {
                 if (!cancelled && !isFinishing()) {
                     working = false;
-                    render("附件未交付", "文件类型不受支持、权限已关闭，或系统无法完成净化。没有原文件交给 Claude。", false);
+                    String message = "文件类型不受支持、权限已关闭，或系统无法完成净化。没有原文件交给 Claude。";
+                    if (importing) render("附件未交付", message, false);
+                    else showSources(message);
                 }
             });
         }

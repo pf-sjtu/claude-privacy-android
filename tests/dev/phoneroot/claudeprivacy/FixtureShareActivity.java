@@ -11,7 +11,8 @@ import android.provider.DocumentsContract;
 public final class FixtureShareActivity extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        String fixture = getIntent().getStringExtra("fixture");
+        boolean picker = Intent.ACTION_GET_CONTENT.equals(getIntent().getAction());
+        String fixture = picker ? "pdf" : getIntent().getStringExtra("fixture");
         String name;
         String mime;
         if ("photo".equals(fixture)) {
@@ -29,6 +30,14 @@ public final class FixtureShareActivity extends Activity {
         }
         Uri uri = DocumentsContract.buildDocumentUri(
                 "dev.phoneroot.claudeprivacy.test.documents", name);
+        if (picker) {
+            Intent result = new Intent().setDataAndType(uri, mime)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            result.setClipData(ClipData.newRawUri("Synthetic fixture", uri));
+            setResult(RESULT_OK, result);
+            finish();
+            return;
+        }
         Intent share = new Intent(Intent.ACTION_SEND).setType(mime)
                 .setClassName("dev.phoneroot.claudeprivacy", "dev.phoneroot.claudeprivacy.ImportAttachments")
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
