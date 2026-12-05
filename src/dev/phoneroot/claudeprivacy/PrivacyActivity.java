@@ -352,11 +352,20 @@ public final class PrivacyActivity extends Activity {
             addToggle(device, "限制读取应用使用时间", "设备工具可能无法回答某个应用用了多久。",
                     GuardSettings.get(this, GuardSettings.DEVICE_APP_USAGE),
                     value -> changeSetting(GuardSettings.DEVICE_APP_USAGE, Kind.DEVICE_APP_USAGE, value));
-            for (DeviceStatus.Group group : DeviceStatus.Group.values()) {
+            for (DeviceToolResults.Group group : DeviceToolResults.Group.values()) {
+                if (!group.key.startsWith("device_status_")) continue;
                 addToggle(device, "隐藏" + group.label, "从设备状态工具的结果中移除此类信息。",
                         GuardSettings.get(this, group.key), value -> changeSetting(group.key, group.event, value));
             }
             body.addView(device);
+            section("Claude 的应用设置工具", "默认隐藏下列详情。需要提供某项时，可单独放开。");
+            LinearLayout appSettings = card();
+            for (DeviceToolResults.Group group : DeviceToolResults.Group.values()) {
+                if (!group.key.startsWith("device_settings_")) continue;
+                addToggle(appSettings, "隐藏" + group.label, "从应用设置工具的结果中隐藏此类信息。",
+                        GuardSettings.get(this, group.key), value -> changeSetting(group.key, group.event, value));
+            }
+            body.addView(appSettings);
             addTimeZoneControl();
         }
         LinearLayout systemControls = card();

@@ -26,6 +26,11 @@ final class GuardSettings {
     static final String DEVICE_STATUS_MEMORY = "device_status_memory";
     static final String DEVICE_STATUS_STORAGE = "device_status_storage";
     static final String DEVICE_STATUS_THERMAL = "device_status_thermal";
+    static final String DEVICE_SETTINGS_APPS = "device_settings_apps";
+    static final String DEVICE_SETTINGS_POWER = "device_settings_power";
+    static final String DEVICE_SETTINGS_DATA = "device_settings_data";
+    static final String DEVICE_SETTINGS_NOTIFICATIONS = "device_settings_notifications";
+    static final String DEVICE_SETTINGS_PERMISSIONS = "device_settings_permissions";
     static final String USER_TIME_ZONE = "user_time_zone";
     static final String CALENDAR_TIME_ZONE = "calendar_time_zone";
     static final String WEB_TIME_ZONE = "web_time_zone";
@@ -38,7 +43,9 @@ final class GuardSettings {
         DEVICE_APP_SEARCH, DEVICE_APP_USAGE, CALENDAR_TIME_ZONE, WEB_TIME_ZONE, WIDGET_ENVIRONMENT,
         STARTUP_LANGUAGE, CONVERSATION_LANGUAGE, BROWSER_LANGUAGE,
         DEVICE_STATUS_BATTERY, DEVICE_STATUS_DEVICE, DEVICE_STATUS_MEMORY,
-        DEVICE_STATUS_STORAGE, DEVICE_STATUS_THERMAL
+        DEVICE_STATUS_STORAGE, DEVICE_STATUS_THERMAL,
+        DEVICE_SETTINGS_APPS, DEVICE_SETTINGS_POWER, DEVICE_SETTINGS_DATA,
+        DEVICE_SETTINGS_NOTIFICATIONS, DEVICE_SETTINGS_PERMISSIONS
     };
     static final String CHECK_ONLY = "check_only";
     static final String REJECT_CAPTURE = "reject_capture";

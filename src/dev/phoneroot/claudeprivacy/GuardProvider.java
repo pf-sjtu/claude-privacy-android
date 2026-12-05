@@ -111,6 +111,8 @@ public final class GuardProvider extends ContentProvider {
             case DEVICE_APP_SEARCH: case DEVICE_APP_USAGE:
             case DEVICE_STATUS_BATTERY: case DEVICE_STATUS_DEVICE: case DEVICE_STATUS_MEMORY:
             case DEVICE_STATUS_STORAGE: case DEVICE_STATUS_THERMAL:
+            case DEVICE_SETTINGS_APPS: case DEVICE_SETTINGS_POWER: case DEVICE_SETTINGS_DATA:
+            case DEVICE_SETTINGS_NOTIFICATIONS: case DEVICE_SETTINGS_PERMISSIONS:
             case FIRST_PARTY_REQUEST: case SEGMENT_REQUEST: case SEGMENT_WEB_REQUEST: case PUSH_BINDING_REQUEST:
                 return outcome == PrivacyLog.Outcome.OBSERVED || outcome == PrivacyLog.Outcome.BLOCKED;
             default: return false;

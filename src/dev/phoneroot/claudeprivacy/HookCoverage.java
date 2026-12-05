@@ -54,7 +54,8 @@ final class HookCoverage {
         WIDGET_ENVIRONMENT("小组件脚本的显示偏好", true),
         STARTUP_LANGUAGE("启动与会话请求的语言偏好", true),
         BROWSER_LANGUAGE("帮助页交接的语言偏好", true),
-        DEVICE_STATUS("设备状态工具的结果", true);
+        DEVICE_STATUS("设备状态工具的结果", true),
+        DEVICE_APP_SETTINGS("应用设置工具的结果", true);
 
         final String label;
         final boolean versionSpecific;
