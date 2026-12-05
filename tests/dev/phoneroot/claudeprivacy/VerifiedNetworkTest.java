@@ -58,6 +58,12 @@ public final class VerifiedNetworkTest {
         check(!SentryEvidence.matches("http", sentryHost, -1, "/api/123/envelope/"));
         check(!SentryEvidence.matches("https", sentryHost, -1, "/api/123/envelope/extra"));
         check(!SentryEvidence.matches("https", sentryHost + ".invalid", -1, "/api/123/envelope/"));
+        String datadogHost = "browser-intake-us5-datadoghq.com";
+        check("DD_RUM_REQUEST".equals(VerifiedNetwork.requestKind("https", "POST", datadogHost, "/api/v2/rum")));
+        check("DD_SPANS_REQUEST".equals(VerifiedNetwork.requestKind("https", "POST", datadogHost, "/api/v2/spans")));
+        check(GuardSettings.DATADOG.equals(VerifiedNetwork.requestRule("DD_RUM_REQUEST")));
+        check(VerifiedNetwork.requestKind("https", "GET", datadogHost, "/api/v2/rum") == null);
+        check(VerifiedNetwork.requestKind("https", "POST", datadogHost, "/api/v2/logs") == null);
         System.out.println("Exact request boundaries and retained risk verification passed.");
     }
 

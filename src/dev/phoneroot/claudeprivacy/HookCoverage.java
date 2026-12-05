@@ -8,7 +8,7 @@ import android.os.Bundle;
 final class HookCoverage {
     private static final String STORE = "hook_coverage";
     private static final int REVISION = 1;
-    static final int MODULE_VERSION = 25;
+    static final int MODULE_VERSION = 28;
 
     enum Point {
         LIFECYCLE("启动与前后台"),
@@ -26,7 +26,7 @@ final class HookCoverage {
         NETWORK_OPERATOR("运营商读取"),
         APPLICATIONS("可见应用枚举"),
         PACKAGES("可见包枚举"),
-        REQUESTS("一方、Segment 和推送精确路由", true),
+        REQUESTS("使用统计、诊断和通知上传拦截", true),
         SIFT_BATCH("Sift 批次序列化", true),
         SIFT_BODY("Sift 压缩体关联", true),
         SIFT_UPLOAD("Sift SDK 回执", true),
@@ -38,7 +38,8 @@ final class HookCoverage {
         PUSH_DELIVERY("Claude 推送接收与令牌更新", true),
         FIRST_PARTY_BATCH("第一方批次字段与压缩体", true),
         SENTRY_ITEMS("Sentry 诊断内容类别", true),
-        SENTRY_TRANSPORT("Sentry 上传前拒绝", true);
+        SENTRY_TRANSPORT("Sentry 上传前拒绝", true),
+        DATADOG_BATCH("Datadog 诊断内容类别", true);
 
         final String label;
         final boolean versionSpecific;

@@ -32,17 +32,23 @@ public final class DeviceMediaProbe extends Instrumentation {
     private boolean expiryOnly;
     private boolean documentsOnly;
     private boolean networkConfigOnly;
+    private boolean telemetryOnly;
 
     @Override public void onCreate(Bundle arguments) {
         super.onCreate(arguments);
         expiryOnly = arguments != null && "true".equals(arguments.getString("expiryOnly"));
         documentsOnly = arguments != null && "true".equals(arguments.getString("documentsOnly"));
         networkConfigOnly = arguments != null && "true".equals(arguments.getString("networkConfigOnly"));
+        telemetryOnly = arguments != null && "true".equals(arguments.getString("telemetryOnly"));
         start();
     }
 
     @Override public void onStart() {
         Bundle result = new Bundle();
+        if (telemetryOnly) {
+            runDatadogProbe(result);
+            return;
+        }
         if (networkConfigOnly) {
             runNetworkConfigProbe(result);
             return;
@@ -70,6 +76,25 @@ public final class DeviceMediaProbe extends Instrumentation {
             result.putString("video", failure.getClass().getSimpleName() + ": " + failure.getMessage());
         }
         boolean passed = "ok".equals(result.getString("photo")) && "ok".equals(result.getString("video"));
+        finish(passed ? Activity.RESULT_OK : Activity.RESULT_CANCELED, result);
+    }
+
+    private void runDatadogProbe(Bundle result) {
+        String rum = "{\"type\":\"action\",\"session\":{\"id\":\"synthetic-session\"},"
+                + "\"view\":{\"id\":\"synthetic-view\"},\"action\":{\"id\":[\"synthetic-action\"]},"
+                + "\"usr\":{\"id\":\"synthetic-user\"},\"context\":{\"account\":{\"id\":\"ignore\"}}}\n"
+                + "{\"type\":\"error\",\"session\":{\"id\":null}}";
+        String spans = "{\"spans\":[{\"trace_id\":\"synthetic-trace\",\"span_id\":42,\"parent_id\":0}]}";
+        boolean passed = DatadogEvidence.categories(rum.getBytes(StandardCharsets.UTF_8), true).equals(
+                new java.util.HashSet<>(java.util.Arrays.asList(
+                        "DD_ACTION_EVENT", "DD_ERROR_EVENT", "DD_SESSION", "DD_VIEW", "DD_ACTION", "DD_USER")))
+                && DatadogEvidence.categories(spans.getBytes(StandardCharsets.UTF_8), false).equals(
+                        new java.util.HashSet<>(java.util.Arrays.asList("DD_TRACE", "DD_SPAN", "DD_PARENT")))
+                && DatadogEvidence.categories("{\"action\":{\"id\":[]}}".getBytes(StandardCharsets.UTF_8),
+                        true).isEmpty()
+                && DatadogEvidence.categories("{malformed".getBytes(StandardCharsets.UTF_8), true).equals(
+                        java.util.Collections.singleton("DD_SCAN_INCOMPLETE"));
+        result.putString("datadog_categories", passed ? "ok" : "failed");
         finish(passed ? Activity.RESULT_OK : Activity.RESULT_CANCELED, result);
     }
 

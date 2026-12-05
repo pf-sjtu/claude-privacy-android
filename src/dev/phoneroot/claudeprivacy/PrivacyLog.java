@@ -44,6 +44,22 @@ public final class PrivacyLog implements AutoCloseable {
         SIFT("Sift 风控", "TLS 尝试"),
         SEGMENT("Segment 分析入口", "TLS 尝试"),
         SENTRY("Sentry 诊断入口", "TLS 尝试"),
+        DD_RUM_REQUEST("Datadog 使用情况报告", "诊断上传"),
+        DD_SPANS_REQUEST("Datadog 性能报告", "诊断上传"),
+        DD_SDK_BATCH("Datadog 准备上传诊断报告", "诊断上传"),
+        DD_SESSION("使用情况报告含会话编号", "诊断内容"),
+        DD_VIEW("使用情况报告含页面编号", "诊断内容"),
+        DD_ACTION("使用情况报告含操作编号", "诊断内容"),
+        DD_USER("使用情况报告含用户编号", "诊断内容"),
+        DD_ACCOUNT("使用情况报告含账号编号", "诊断内容"),
+        DD_VIEW_EVENT("Datadog 页面浏览记录", "诊断内容"),
+        DD_ACTION_EVENT("Datadog 操作记录", "诊断内容"),
+        DD_RESOURCE_EVENT("Datadog 资源加载记录", "诊断内容"),
+        DD_ERROR_EVENT("Datadog 错误记录", "诊断内容"),
+        DD_TRACE("性能报告含追踪编号", "诊断内容"),
+        DD_SPAN("性能报告含步骤编号", "诊断内容"),
+        DD_PARENT("性能报告含上一步编号字段", "诊断内容"),
+        DD_SCAN_INCOMPLETE("诊断报告字段检查未完成", "诊断内容"),
         SE_ENV("Claude 尝试上传诊断报告", "诊断上传"),
         SE_SESSION("诊断报告含使用会话", "诊断内容"),
         SE_ERROR("诊断报告含错误记录", "诊断内容"),
@@ -244,6 +260,11 @@ public final class PrivacyLog implements AutoCloseable {
     }
 
     public static String evidence(Kind kind, Outcome result) {
+        if (isDatadogEvidence(kind)) {
+            if (kind == Kind.DD_SCAN_INCOMPLETE) return "诊断报告的格式或大小超出字段检查范围。网络规则独立执行。";
+            if (result == Outcome.BLOCKED) return "同一个 Datadog 请求在本机被拒绝。日志没有保存报告正文或编号。";
+            return "在准备上传的 Datadog 请求中发现了这类记录。发送结果尚未确认。";
+        }
         if (isSentryEvidence(kind)) {
             if (result == Outcome.BLOCKED) return "隐私模块在连接 Sentry 之前拦下了这份诊断报告。";
             return "在准备上传的诊断报告中观察到此类别。日志没有保存报告内容或字段值。";
@@ -308,6 +329,10 @@ public final class PrivacyLog implements AutoCloseable {
         return kind.name().startsWith("SE_");
     }
 
+    static boolean isDatadogEvidence(Kind kind) {
+        return kind.name().startsWith("DD_");
+    }
+
     static String displayOutcome(Kind kind, Outcome outcome) {
         if (outcome == Outcome.OBSERVED) {
             if (kind == Kind.SIFT_HTTP_2XX || kind == Kind.SIFT_SDK_HTTP_2XX
@@ -315,7 +340,8 @@ public final class PrivacyLog implements AutoCloseable {
                     || kind.name().startsWith("SIFT_HTTP_") && kind != Kind.SIFT_HTTP_OTHER
                     || kind.name().startsWith("SIFT_SDK_HTTP_") && kind != Kind.SIFT_SDK_HTTP_OTHER)
                 return "接收服务已回应";
-            if (isFirstPartyEvidence(kind) || isSentryEvidence(kind)) return "未确认发出";
+            if (isFirstPartyEvidence(kind) || isSentryEvidence(kind) || isDatadogEvidence(kind))
+                return "未确认发出";
             if (kind == Kind.COVERAGE) return "建议检查";
             return "已记录";
         }

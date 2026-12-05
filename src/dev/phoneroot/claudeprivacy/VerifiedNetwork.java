@@ -4,6 +4,8 @@ import java.util.HashSet;
 import java.util.Set;
 
 import java.io.IOException;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Locale;
@@ -31,6 +33,7 @@ final class VerifiedNetwork {
     private static final Pattern PUSH_CHANNEL_ROUTE = Pattern.compile("/api/organizations/"
             + "[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}/notification/channels");
     private static final ThreadLocal<Boolean> tokenLookup = new ThreadLocal<>();
+    private static final ThreadLocal<DatadogBatch> datadogUpload = new ThreadLocal<>();
 
     private VerifiedNetwork() {}
 
@@ -52,6 +55,10 @@ final class VerifiedNetwork {
         }
         if ("claude.ai".equalsIgnoreCase(host) && PUSH_CHANNEL_ROUTE.matcher(path).matches()) {
             return "PUSH_BINDING_REQUEST";
+        }
+        if ("browser-intake-us5-datadoghq.com".equalsIgnoreCase(host)) {
+            if ("/api/v2/rum".equals(path)) return "DD_RUM_REQUEST";
+            if ("/api/v2/spans".equals(path)) return "DD_SPANS_REQUEST";
         }
         if (("a-api.anthropic.com".equalsIgnoreCase(host) || "a.claude.ai".equalsIgnoreCase(host))
                 && "/v1/b".equals(path)) {
@@ -80,6 +87,7 @@ final class VerifiedNetwork {
     static void install(ClassLoader loader, GuardEntry guard) {
         SentryEvidence.install(loader, guard);
         guard.safeHook(Point.REQUESTS, () -> hookChain(loader, guard));
+        guard.safeHook(Point.DATADOG_BATCH, () -> hookDatadogBatch(loader, guard));
         guard.safeHook(Point.FIRST_PARTY_BATCH, () -> hookFirstPartyEncoding(loader, guard));
         guard.safeHook(Point.SIFT_BATCH, () -> hookOuterBatch(loader, guard));
         guard.safeHook(Point.SIFT_BODY, () -> hookBodyEncoding(loader, guard));
@@ -90,6 +98,45 @@ final class VerifiedNetwork {
         guard.safeHook(Point.PUSH_DELIVERY, () -> hookPushDelivery(loader, guard));
         guard.safeHook(Point.SIFT_DEVICE, () -> hookSerializer(loader, guard, "j60.f", "j60.g"));
         guard.safeHook(Point.SIFT_APP, () -> hookSerializer(loader, guard, "j60.b", "j60.c"));
+    }
+
+    private static final class DatadogBatch {
+        final String route;
+        final Set<String> categories;
+        DatadogBatch(String route, Set<String> categories) {
+            this.route = route;
+            this.categories = categories;
+        }
+    }
+
+    private static void hookDatadogBatch(ClassLoader loader, GuardEntry guard) {
+        XposedHelpers.findAndHookMethod("l89.b", loader, "B", XposedHelpers.findClass("l79.b", loader),
+                new XC_MethodHook() {
+                    @Override protected void beforeHookedMethod(MethodHookParam call) {
+                        call.setObjectExtra("claudeprivacy.previous_datadog", datadogUpload.get());
+                        datadogUpload.remove();
+                        try {
+                            Object batch = call.args[0];
+                            URI url = new URI((String) XposedHelpers.getObjectField(batch, "D"));
+                            String route = requestKind(url.getScheme(), "POST", url.getHost(), url.getRawPath());
+                            if (!isDatadogRoute(route)) return;
+                            Object raw = XposedHelpers.getObjectField(batch, "G");
+                            if (!(raw instanceof byte[])) return;
+                            Set<String> categories = DatadogEvidence.categories((byte[]) raw, "DD_RUM_REQUEST".equals(route));
+                            datadogUpload.set(new DatadogBatch(route, categories));
+                            guard.observe("DD_SDK_BATCH");
+                            for (String category : categories) guard.observe(category);
+                        } catch (URISyntaxException | RuntimeException | LinkageError unsupported) {
+                            guard.observe("COVERAGE");
+                        }
+                    }
+
+                    @Override protected void afterHookedMethod(MethodHookParam call) {
+                        Object previous = call.getObjectExtra("claudeprivacy.previous_datadog");
+                        if (previous instanceof DatadogBatch) datadogUpload.set((DatadogBatch) previous);
+                        else datadogUpload.remove();
+                    }
+                });
     }
 
     private static final class FirstPartyFrame {
@@ -247,6 +294,10 @@ final class VerifiedNetwork {
 
                     // Optional evidence must never determine whether an already matched route is refused.
                     Object bytes = requestBytes(input);
+                    if (isDatadogRoute(kind)) {
+                        observeDatadog(guard, bytes, kind, blocked);
+                        return;
+                    }
                     List<String> fields = bodies.fields(bytes);
                     if (fields != null) {
                         guard.observe("SIFT_BODY_LINKED");
@@ -302,7 +353,32 @@ final class VerifiedNetwork {
         if ("FIRST_PARTY_REQUEST".equals(kind)) return GuardSettings.FIRST_PARTY;
         if ("SEGMENT_REQUEST".equals(kind)) return GuardSettings.SEGMENT;
         if ("PUSH_BINDING_REQUEST".equals(kind)) return GuardSettings.PUSH_BINDING;
+        if (isDatadogRoute(kind)) return GuardSettings.DATADOG;
         return null;
+    }
+
+    private static boolean isDatadogRoute(String kind) {
+        return "DD_RUM_REQUEST".equals(kind) || "DD_SPANS_REQUEST".equals(kind);
+    }
+
+    private static void observeDatadog(GuardEntry guard, Object bytes, String route, boolean blocked) {
+        DatadogBatch batch = datadogUpload.get();
+        Set<String> categories;
+        if (batch != null && route.equals(batch.route)) {
+            categories = batch.categories;
+            if (blocked) guard.block("DD_SDK_BATCH");
+        } else {
+            Object raw = bytes == null ? null : XposedHelpers.getObjectField(bytes, "X");
+            if (!(raw instanceof byte[])) {
+                guard.observe("DD_SCAN_INCOMPLETE");
+                return;
+            }
+            categories = DatadogEvidence.categories((byte[]) raw, "DD_RUM_REQUEST".equals(route));
+        }
+        for (String category : categories) {
+            guard.observe(category);
+            if (blocked && !"DD_SCAN_INCOMPLETE".equals(category)) guard.block(category);
+        }
     }
 
     private static Object requestBytes(Object request) {

@@ -62,7 +62,8 @@ public final class GuardProvider extends ContentProvider {
     }
 
     private static boolean allowed(PrivacyLog.Kind kind, PrivacyLog.Outcome outcome) {
-        if (PrivacyLog.isFirstPartyEvidence(kind) || PrivacyLog.isSentryEvidence(kind)) {
+        if (PrivacyLog.isFirstPartyEvidence(kind) || PrivacyLog.isSentryEvidence(kind)
+                || PrivacyLog.isDatadogEvidence(kind)) {
             return outcome == PrivacyLog.Outcome.OBSERVED || outcome == PrivacyLog.Outcome.BLOCKED;
         }
         switch (kind) {
