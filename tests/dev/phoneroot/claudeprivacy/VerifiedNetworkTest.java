@@ -51,6 +51,13 @@ public final class VerifiedNetworkTest {
         check(!GuardSettings.defaultEnabled(GuardSettings.FIREBASE_PUSH));
         check(!GuardSettings.defaultEnabled(GuardSettings.PUSH_BINDING));
         check(GuardSettings.isPublishedNetworkKey(GuardSettings.PUSH_BINDING));
+        String sentryHost = "o1158394.ingest.us.sentry.io";
+        check(SentryEvidence.matches("https", sentryHost, -1, "/api/123/envelope/"));
+        check(SentryEvidence.matches("https", sentryHost, 443, "/api/123/envelope/"));
+        check(!SentryEvidence.matches("https", sentryHost, 8443, "/api/123/envelope/"));
+        check(!SentryEvidence.matches("http", sentryHost, -1, "/api/123/envelope/"));
+        check(!SentryEvidence.matches("https", sentryHost, -1, "/api/123/envelope/extra"));
+        check(!SentryEvidence.matches("https", sentryHost + ".invalid", -1, "/api/123/envelope/"));
         System.out.println("Exact request boundaries and retained risk verification passed.");
     }
 

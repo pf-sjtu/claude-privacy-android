@@ -16,6 +16,7 @@ import android.view.Gravity;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.io.File;
@@ -491,17 +492,16 @@ public final class PrivatePickerActivity extends Activity {
                         String second, Runnable secondAction) {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setGravity(Gravity.CENTER_HORIZONTAL | Gravity.CENTER_VERTICAL);
-        int padding = Math.round(28 * getResources().getDisplayMetrics().density);
+        box.setGravity(Gravity.CENTER_VERTICAL);
+        int padding = Math.round(20 * getResources().getDisplayMetrics().density);
         box.setPadding(padding, padding, padding, padding);
         TextView heading = new TextView(this);
         heading.setText(title);
-        heading.setTextSize(24);
+        heading.setTextSize(20);
         box.addView(heading);
         TextView detail = new TextView(this);
         detail.setText(message);
-        detail.setTextSize(16);
-        detail.setGravity(Gravity.CENTER);
+        detail.setTextSize(15);
         box.addView(detail);
         if (active) box.addView(new ProgressBar(this));
         if (firstAction != null) addAction(box, first, firstAction);
@@ -509,15 +509,25 @@ public final class PrivatePickerActivity extends Activity {
         Button cancel = new Button(this);
         cancel.setText(active ? "取消处理" : "返回");
         cancel.setOnClickListener(view -> { cancelled = true; finish(); });
+        cancel.setMinHeight(touchHeight());
         box.addView(cancel);
-        setContentView(box);
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.addView(box);
+        setContentView(scroll);
     }
 
     private void addAction(LinearLayout box, String label, Runnable action) {
         Button button = new Button(this);
+        button.setAllCaps(false);
+        button.setMinHeight(touchHeight());
         button.setText(label);
         button.setOnClickListener(view -> action.run());
         box.addView(button);
+    }
+
+    private int touchHeight() {
+        return Math.round(48 * getResources().getDisplayMetrics().density);
     }
 
     @Override protected void onDestroy() {

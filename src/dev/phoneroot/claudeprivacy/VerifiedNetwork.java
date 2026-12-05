@@ -78,6 +78,7 @@ final class VerifiedNetwork {
     }
 
     static void install(ClassLoader loader, GuardEntry guard) {
+        SentryEvidence.install(loader, guard);
         guard.safeHook(Point.REQUESTS, () -> hookChain(loader, guard));
         guard.safeHook(Point.FIRST_PARTY_BATCH, () -> hookFirstPartyEncoding(loader, guard));
         guard.safeHook(Point.SIFT_BATCH, () -> hookOuterBatch(loader, guard));

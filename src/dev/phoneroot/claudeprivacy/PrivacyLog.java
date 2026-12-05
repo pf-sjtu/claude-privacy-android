@@ -18,7 +18,7 @@ public final class PrivacyLog implements AutoCloseable {
     private static final String SETTINGS = "privacy_log_settings";
     private static final long DAY_MILLIS = 86_400_000L;
     private static final int DEFAULT_DAYS = 30;
-    private static final int MAX_RESULTS = 300;
+    static final int MAX_RESULTS = 300;
 
     public enum Kind {
         PERMISSION("权限", "Android"),
@@ -44,6 +44,23 @@ public final class PrivacyLog implements AutoCloseable {
         SIFT("Sift 风控", "TLS 尝试"),
         SEGMENT("Segment 分析入口", "TLS 尝试"),
         SENTRY("Sentry 诊断入口", "TLS 尝试"),
+        SE_ENV("Claude 尝试上传诊断报告", "诊断上传"),
+        SE_SESSION("诊断报告含使用会话", "诊断内容"),
+        SE_ERROR("诊断报告含错误记录", "诊断内容"),
+        SE_TRANSACTION("诊断报告含性能记录", "诊断内容"),
+        SE_REPLAY("诊断报告含操作回放", "诊断内容"),
+        SE_ATTACHMENT("诊断报告含诊断附件", "诊断内容"),
+        SE_CLIENT_REPORT("诊断报告含发送统计", "诊断内容"),
+        SE_OTHER("诊断报告含其他条目", "诊断内容"),
+        SE_EVENT_ID("诊断报告含事件编号", "诊断内容"),
+        SE_TRACE_ID("诊断报告含追踪编号", "诊断内容"),
+        SE_USER_ID("诊断报告含用户标识", "诊断内容"),
+        SE_EMAIL("诊断报告含邮箱字段", "诊断内容"),
+        SE_OPERATION("诊断报告含操作名称", "诊断内容"),
+        SE_REPLAY_ID("诊断报告含回放编号", "诊断内容"),
+        SE_SESSION_ID("诊断报告含会话编号", "诊断内容"),
+        SE_DISTINCT_ID("诊断报告含关联编号", "诊断内容"),
+        SE_SCAN_LIMIT("诊断报告只检查了部分条目", "诊断内容"),
         FIREBASE("Firebase 安装与推送", "TLS 尝试"),
         FIRST_PARTY("Claude 共享业务主机", "TLS 尝试"),
         FIRST_PARTY_EVENT("第一方事件路由", "URL 构造"),
@@ -126,7 +143,46 @@ public final class PrivacyLog implements AutoCloseable {
         }
 
         public String label() {
-            return label;
+            switch (this) {
+                case COVERAGE: return "部分保护需要检查";
+                case FIRST_PARTY: return "Claude 连接自家服务";
+                case FIRST_PARTY_EVENT: case FIRST_PARTY_REQUEST: case FP_BATCH: return "Claude 使用统计";
+                case FP_PRODUCT: return "Claude 功能使用情况";
+                case FP_METRIC: return "应用运行指标";
+                case FP_EXPERIMENT: return "Claude 功能试验";
+                case FP_FEATURE: return "Claude 功能评估";
+                case FP_LAYOUT: return "应用窗口布局";
+                case FP_ACCOUNT: return "使用统计 · 账号编号";
+                case FP_ORGANIZATION: return "使用统计 · 组织编号";
+                case FP_ANONYMOUS: return "使用统计 · 匿名编号";
+                case FP_SESSION: return "使用统计 · 使用会话编号";
+                case FP_CONVERSATION: return "使用统计 · 聊天编号";
+                case FP_DEVICE: return "使用统计 · 手机编号";
+                case FP_MODEL: return "使用统计 · 手机型号";
+                case FP_PROPERTIES: return "使用统计 · 其他使用信息";
+                case FP_EXPERIMENT_UNIT: return "使用统计 · 试验分组编号";
+                case FP_SCAN_LIMIT: return "使用统计只检查了部分记录";
+                case FP_EVENT_UNKNOWN: return "发现未归类的使用统计";
+                case FIREBASE_INSTALL: return "Google 应用安装登记";
+                case FIREBASE_PUSH: return "Google 通知注册";
+                case FCM_TOKEN: return "获取 Google 通知凭据";
+                case FCM_TOKEN_CACHE_PATH: return "沿用已有 Google 通知凭据";
+                case FCM_TOKEN_REFRESH_PATH: return "尝试更新 Google 通知凭据";
+                case FCM_TOKEN_FAILED: return "获取 Google 通知凭据失败";
+                case FCM_NEW_TOKEN_CALLBACK: return "Claude 收到新的通知凭据";
+                case PUSH_BINDING_BUILD: case PUSH_BINDING_SERIALIZED: case PUSH_BINDING_REQUEST:
+                case PUSH_BINDING_PROTOCOL: return "关联此手机的 Claude 通知";
+                case PUSH_BINDING_HTTP_2XX: return "Claude 通知服务已回应";
+                case PUSH_BINDING_HTTP_OTHER: return "Claude 通知服务返回提示";
+                case SIFT_HTTP_2XX: case SIFT_SDK_HTTP_2XX: return "风控服务已回应";
+                case SIFT_HTTP_OTHER: case SIFT_SDK_HTTP_OTHER: return "风控服务返回提示";
+                case SIFT_HTTP_ADDRESSES: case SIFT_SDK_HTTP_ADDRESSES: return "风控报告 · 本地网络地址";
+                case SIFT_HTTP_BUILD: case SIFT_SDK_HTTP_BUILD: return "风控报告 · 手机型号和系统版本";
+                case SIFT_HTTP_ID: case SIFT_SDK_HTTP_ID: return "风控报告 · Android 设备编号";
+                case SIFT_HTTP_RADIO: case SIFT_SDK_HTTP_RADIO: return "风控报告 · SIM 或运营商";
+                case SIFT_HTTP_APPS: case SIFT_SDK_HTTP_APPS: return "风控报告 · 应用列表";
+                default: return label;
+            }
         }
 
         public String layer() {
@@ -188,9 +244,17 @@ public final class PrivacyLog implements AutoCloseable {
     }
 
     public static String evidence(Kind kind, Outcome result) {
+        if (isSentryEvidence(kind)) {
+            if (result == Outcome.BLOCKED) return "隐私模块在连接 Sentry 之前拦下了这份诊断报告。";
+            return "在准备上传的诊断报告中观察到此类别。日志没有保存报告内容或字段值。";
+        }
         if (isFirstPartyEvidence(kind)) {
-            if (result == Outcome.BLOCKED) return "该字段类别或事件类型所在的同一个编码请求体，被精确第一方规则在本机拒绝。";
-            return "已核验事件结构里的字段类别或事件类型进入编码后的批次。未记录字段值，未确认发送。";
+            if (kind == Kind.FP_CONVERSATION) {
+                return result == Outcome.BLOCKED ? "含聊天编号的使用统计已在本机拦截。"
+                        : "在 Claude 准备发送的使用统计中发现聊天编号，发送结果尚未确认。";
+            }
+            if (result == Outcome.BLOCKED) return "包含这类信息的 Claude 使用统计已在本机拦截。";
+            return "在 Claude 准备发送的使用统计中发现了这类信息，发送结果尚未确认。";
         }
         if (kind == Kind.ANDROID_ID || kind == Kind.NETWORK_INTERFACE
                 || kind == Kind.SIM || kind == Kind.APP_LIST) return "观察到 API 调用；返回值、事件字段和传输未核验。";
@@ -238,6 +302,25 @@ public final class PrivacyLog implements AutoCloseable {
 
     static boolean isFirstPartyEvidence(Kind kind) {
         return kind.name().startsWith("FP_");
+    }
+
+    static boolean isSentryEvidence(Kind kind) {
+        return kind.name().startsWith("SE_");
+    }
+
+    static String displayOutcome(Kind kind, Outcome outcome) {
+        if (outcome == Outcome.OBSERVED) {
+            if (kind == Kind.SIFT_HTTP_2XX || kind == Kind.SIFT_SDK_HTTP_2XX
+                    || kind == Kind.PUSH_BINDING_HTTP_2XX
+                    || kind.name().startsWith("SIFT_HTTP_") && kind != Kind.SIFT_HTTP_OTHER
+                    || kind.name().startsWith("SIFT_SDK_HTTP_") && kind != Kind.SIFT_SDK_HTTP_OTHER)
+                return "接收服务已回应";
+            if (isFirstPartyEvidence(kind) || isSentryEvidence(kind)) return "未确认发出";
+            if (kind == Kind.COVERAGE) return "建议检查";
+            return "已记录";
+        }
+        if (outcome == Outcome.SUCCEEDED && status(kind, outcome) == Status.HANDLED) return "副本已处理";
+        return outcome.label();
     }
 
     public static final class Entry {
@@ -470,9 +553,9 @@ public final class PrivacyLog implements AutoCloseable {
     }
 
     private static boolean matchesSearch(Kind kind, Outcome outcome, String[] tokens) {
-        String searchable = (kind.name() + " " + kind.label() + " " + kind.layer() + " "
+        String searchable = (kind.name() + " " + kind.label() + " " + kind.label + " " + kind.layer() + " "
                 + outcome.name() + " " + outcome.label() + " " + status(kind, outcome).label
-                + " " + evidence(kind, outcome)).toLowerCase(Locale.ROOT);
+                + " " + displayOutcome(kind, outcome) + " " + evidence(kind, outcome)).toLowerCase(Locale.ROOT);
         for (String token : tokens) {
             if (!searchable.contains(token)) {
                 return false;

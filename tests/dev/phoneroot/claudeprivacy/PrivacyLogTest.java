@@ -26,6 +26,12 @@ public final class PrivacyLogTest {
                 == PrivacyLog.Status.REVIEW, "First-party field inspection alone is not a block");
         check(PrivacyLog.status(PrivacyLog.Kind.FP_CONVERSATION, PrivacyLog.Outcome.BLOCKED)
                 == PrivacyLog.Status.HANDLED, "Correlated field can be marked safely handled");
+        check(PrivacyLog.matchesSearch(PrivacyLog.Kind.FP_CONVERSATION, PrivacyLog.Outcome.BLOCKED,
+                "聊天编号 已拦截"), "Plain-language searches identify a blocked record");
+        check(PrivacyLog.matchesSearch(PrivacyLog.Kind.FP_CONVERSATION, PrivacyLog.Outcome.OBSERVED,
+                "第一方 对话标识 FP_CONVERSATION"), "Older names and fixed codes stay searchable");
+        check(PrivacyLog.displayOutcome(PrivacyLog.Kind.FP_CONVERSATION, PrivacyLog.Outcome.OBSERVED)
+                .equals("未确认发出"), "Observation does not imply receipt");
         check(!GuardSettings.defaultEnabled(GuardSettings.VIDEO_MUTE), "Existing sound behavior stays the default");
         check(PrivacyLog.status(PrivacyLog.Kind.ANDROID_ID, PrivacyLog.Outcome.OBSERVED)
                 == PrivacyLog.Status.REVIEW, "API observation is not a leak finding");

@@ -22,6 +22,7 @@ import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.ListView;
 import android.widget.ScrollView;
 import android.widget.Spinner;
 import android.widget.Switch;
@@ -52,6 +53,7 @@ public final class PrivacyActivity extends Activity {
     private static final int PALE = Color.rgb(214, 239, 229);
     private static final int CHECK_MEDIA = 91;
     private static final long DAY = 86_400_000L;
+    private static final String[] LOG_WINDOWS = {"今天", "近 7 天", "全部留存", "自定日期"};
 
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -63,6 +65,7 @@ public final class PrivacyActivity extends Activity {
     private LinearLayout entries;
     private TextView logCount;
     private TextView retentionLabel;
+    private Button alertButton;
     private String status = "";
     private HookCoverage.Snapshot coverage;
     private String query = "";
@@ -77,6 +80,8 @@ public final class PrivacyActivity extends Activity {
     private long customStart;
     private long customEnd;
     private boolean busy;
+    private boolean filtersExpanded;
+    private boolean moreExpanded;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -95,6 +100,12 @@ public final class PrivacyActivity extends Activity {
             permissionTier = state.getInt("permission_tier");
             query = state.getString("query", "");
             window = state.getInt("window", 1);
+            customStart = state.getLong("custom_start", customStart);
+            customEnd = state.getLong("custom_end", customEnd);
+            String savedKind = state.getString("kind");
+            if (savedKind != null) kind = Kind.valueOf(savedKind);
+            filtersExpanded = state.getBoolean("filters_expanded");
+            moreExpanded = state.getBoolean("more_expanded");
             int savedRisk = state.getInt("risk", -1);
             if (savedRisk >= 0 && savedRisk < PrivacyLog.Status.values().length) {
                 riskFilter = PrivacyLog.Status.values()[savedRisk];
@@ -119,7 +130,10 @@ public final class PrivacyActivity extends Activity {
             body.removeAllViews();
             renderAttachments();
         }
-        if (body != null && page == 2) refreshLogs();
+        if (body != null && page == 2) {
+            if (alertButton != null) alertButton.setText(alertLabel());
+            refreshLogs();
+        }
     }
 
     @Override protected void onSaveInstanceState(Bundle state) {
@@ -128,6 +142,11 @@ public final class PrivacyActivity extends Activity {
         state.putString("query", query);
         state.putInt("window", window);
         state.putInt("risk", riskFilter == null ? -1 : riskFilter.ordinal());
+        if (kind != null) state.putString("kind", kind.name());
+        state.putLong("custom_start", customStart);
+        state.putLong("custom_end", customEnd);
+        state.putBoolean("filters_expanded", filtersExpanded);
+        state.putBoolean("more_expanded", moreExpanded);
         super.onSaveInstanceState(state);
     }
 
@@ -136,9 +155,8 @@ public final class PrivacyActivity extends Activity {
         LinearLayout root = stack();
         root.setBackgroundColor(PAPER);
         LinearLayout header = stack();
-        header.setPadding(dp(20), dp(15), dp(20), dp(10));
-        header.addView(text("Claude 隐私", 29, INK, true));
-        header.addView(text("本机管理 · 仅作用于 Claude", 14, SECONDARY, false));
+        header.setPadding(dp(16), dp(10), dp(16), dp(4));
+        header.addView(text("Claude 隐私", 22, INK, true));
         root.addView(header);
 
         LinearLayout tabs = new LinearLayout(this);
@@ -149,7 +167,7 @@ public final class PrivacyActivity extends Activity {
             Button tab = button(names[i], page == i);
             tab.setSelected(page == i);
             tab.setContentDescription(names[i]);
-            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, dp(46), 1);
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1);
             p.setMargins(dp(3), 0, dp(3), 0);
             tabs.addView(tab, p);
             tab.setOnClickListener(v -> {
@@ -218,7 +236,7 @@ public final class PrivacyActivity extends Activity {
             final int tier = i;
             Button select = button(labels[i], i == permissionTier);
             select.setSelected(i == permissionTier);
-            tabs.addView(select, new LinearLayout.LayoutParams(0, dp(46), 1));
+            tabs.addView(select, new LinearLayout.LayoutParams(0, -2, 1));
             select.setOnClickListener(v -> {
                 if (permissionTier != tier) {
                     permissionTier = tier;
@@ -431,10 +449,10 @@ public final class PrivacyActivity extends Activity {
         if (!state.declared(permission)) return "当前版本未声明";
         switch (ClaudePermissions.access(state.granted(permission), permissionOps.get(permission))) {
             case CLOSED: return "未授权";
-            case SYSTEM_RESTRICTED: return "已授权 · AppOps 拒绝";
-            case FOREGROUND: return "已授权 · 使用时允许";
-            case GRANTED: return "已授权 · AppOps 允许";
-            default: return "已授权 · 适用系统限制";
+            case SYSTEM_RESTRICTED: return "已授权 · 系统限制访问";
+            case FOREGROUND: return "仅在使用时允许";
+            case GRANTED: return "已授权 · 系统允许访问";
+            default: return "已授权 · 由系统管理";
         }
     }
 
@@ -551,35 +569,58 @@ public final class PrivacyActivity extends Activity {
     }
 
     private void renderLogs() {
-        section("本机日志", "记录 Claude 工作事件和隐私判定。数据仅保存在本机。");
         LinearLayout tools = card();
         EditText search = new EditText(this);
         search.setSingleLine(true);
         search.setInputType(InputType.TYPE_CLASS_TEXT);
-        search.setHint("搜索事件、状态或证据");
+        search.setHint("搜索日志，如「聊天编号」");
         search.setContentDescription("搜索日志");
         search.setText(query);
-        search.setTextSize(16);
+        search.setTextSize(15);
+        search.setMinHeight(dp(48));
         tools.addView(search);
-        ArrayList<String> filters = new ArrayList<>();
-        filters.add("全部类型");
-        for (Kind k : Kind.values()) filters.add(k.label());
-        Spinner event = spinner(filters);
-        event.setContentDescription("日志事件类型");
-        event.setSelection(kind == null ? 0 : 1 + kind.ordinal());
-        tools.addView(event);
+        LinearLayout menu = new LinearLayout(this);
+        Button filterButton = button(filterLabel(), false);
+        Button moreButton = button(moreExpanded ? "收起工具" : "更多", false);
+        menu.addView(filterButton, new LinearLayout.LayoutParams(0, -2, 1));
+        menu.addView(moreButton, new LinearLayout.LayoutParams(0, -2, 1));
+        tools.addView(menu);
+        LinearLayout criteria = stack();
+        criteria.setVisibility(filtersExpanded ? View.VISIBLE : View.GONE);
+        tools.addView(criteria);
+        LinearLayout extra = stack();
+        extra.setVisibility(moreExpanded ? View.VISIBLE : View.GONE);
+        tools.addView(extra);
+        filterButton.setOnClickListener(v -> {
+            filtersExpanded = !filtersExpanded;
+            criteria.setVisibility(filtersExpanded ? View.VISIBLE : View.GONE);
+            filterButton.setText(filterLabel());
+        });
+        moreButton.setOnClickListener(v -> {
+            moreExpanded = !moreExpanded;
+            extra.setVisibility(moreExpanded ? View.VISIBLE : View.GONE);
+            moreButton.setText(moreExpanded ? "收起工具" : "更多");
+        });
+        Button event = button(kind == null ? "全部事件类型" : kind.label(), false);
+        event.setOnClickListener(v -> chooseLogKind(() -> {
+            event.setText(kind == null ? "全部事件类型" : kind.label());
+            filterButton.setText(filterLabel());
+            refreshLogs();
+        }));
+        criteria.addView(event);
         ArrayList<String> statuses = new ArrayList<>();
         statuses.add("全部状态");
         for (PrivacyLog.Status status : PrivacyLog.Status.values()) statuses.add(status.label);
         Spinner risks = spinner(statuses);
         risks.setContentDescription("隐私风险状态");
         risks.setSelection(riskFilter == null ? 0 : 1 + riskFilter.ordinal());
-        tools.addView(risks);
-        Button alerts = button("风险提醒 · " + PrivacyAlerts.LEVELS[PrivacyAlerts.level(this)], false);
+        criteria.addView(risks);
+        Button alerts = button(alertLabel(), false);
+        alertButton = alerts;
         alerts.setOnClickListener(v -> new AlertDialog.Builder(this).setTitle("风险提醒")
                 .setSingleChoiceItems(PrivacyAlerts.LEVELS, PrivacyAlerts.level(this), (dialog, choice) -> {
                     PrivacyAlerts.setLevel(this, choice);
-                    alerts.setText("风险提醒 · " + PrivacyAlerts.LEVELS[choice]);
+                    alerts.setText(alertLabel());
                     dialog.dismiss();
                 }).setNeutralButton("发送测试通知", (dialog, choice) -> {
                     if (!PrivacyAlerts.post(this, "测试提醒")) {
@@ -587,13 +628,13 @@ public final class PrivacyActivity extends Activity {
                                 .putExtra("android.provider.extra.APP_PACKAGE", getPackageName()));
                     }
                 }).setNegativeButton("关闭", null).show());
-        tools.addView(alerts);
-        Spinner range = spinner(java.util.Arrays.asList("今天", "近 7 天", "全部留存", "自定日期"));
+        extra.addView(alerts);
+        Spinner range = spinner(java.util.Arrays.asList(LOG_WINDOWS));
         range.setContentDescription("日志日期范围");
         range.setSelection(window);
-        tools.addView(range);
+        criteria.addView(range);
         LinearLayout dates = new LinearLayout(this);
-        tools.addView(dates);
+        criteria.addView(dates);
         Button from = button("开始日期", false);
         Button to = button("结束日期", false);
         dates.addView(from, new LinearLayout.LayoutParams(0, -2, 1));
@@ -602,13 +643,23 @@ public final class PrivacyActivity extends Activity {
         dates.setVisibility(window == 3 ? View.VISIBLE : View.GONE);
         from.setOnClickListener(v -> dateDialog(true, from, to));
         to.setOnClickListener(v -> dateDialog(false, from, to));
+        Button reset = button("重置筛选", false);
+        reset.setOnClickListener(v -> {
+            kind = null;
+            event.setText("全部事件类型");
+            risks.setSelection(0);
+            range.setSelection(1);
+            filterButton.setText(filterLabel());
+            refreshLogs();
+        });
+        criteria.addView(reset);
         LinearLayout actions = new LinearLayout(this);
         Button keep = button("留存 " + retention + " 天", false);
         retentionLabel = keep;
         Button clear = button("清空日志", false);
         actions.addView(keep, new LinearLayout.LayoutParams(0, -2, 1));
         actions.addView(clear, new LinearLayout.LayoutParams(0, -2, 1));
-        tools.addView(actions);
+        extra.addView(actions);
         keep.setOnClickListener(v -> retentionDialog());
         clear.setOnClickListener(v -> new AlertDialog.Builder(this).setTitle("清空所有本机日志？")
                 .setMessage("这会删除全部日志记录，保留权限和净化设置。")
@@ -619,10 +670,14 @@ public final class PrivacyActivity extends Activity {
                 })).show());
         Button export = button("导出当前筛选", false);
         export.setOnClickListener(v -> exportLogs());
-        tools.addView(export);
-        tools.addView(text("私有数据库（普通文件管理器不可见）\n"
-                + getDatabasePath("privacy_log.db").getAbsolutePath(), 12, SECONDARY, false));
-        tools.addView(text("导出位置 · " + LogExport.DIRECTORY, 12, SECONDARY, false));
+        extra.addView(export);
+        extra.addView(text("导出保存在 " + LogExport.DIRECTORY, 13, SECONDARY, false));
+        Button logLocation = button("查看本机日志位置", false);
+        logLocation.setOnClickListener(v -> new AlertDialog.Builder(this).setTitle("日志位置")
+                .setMessage("导出文件\n" + LogExport.DIRECTORY + "\n\n应用私有数据库\n"
+                        + getDatabasePath("privacy_log.db").getAbsolutePath())
+                .setPositiveButton("完成", null).show());
+        extra.addView(logLocation);
         body.addView(tools);
         logCount = text("正在读取", 13, SECONDARY, true);
         body.addView(logCount);
@@ -636,20 +691,75 @@ public final class PrivacyActivity extends Activity {
             }
             @Override public void afterTextChanged(Editable editable) {}
         });
-        event.setOnItemSelectedListener(items(i -> {
-            kind = i == 0 ? null : Kind.values()[i - 1];
-            refreshLogs();
-        }));
         risks.setOnItemSelectedListener(items(i -> {
             riskFilter = i == 0 ? null : PrivacyLog.Status.values()[i - 1];
+            filterButton.setText(filterLabel());
             refreshLogs();
         }));
         range.setOnItemSelectedListener(items(i -> {
             window = i;
+            filterButton.setText(filterLabel());
             dates.setVisibility(window == 3 ? View.VISIBLE : View.GONE);
             refreshLogs();
         }));
         refreshLogs();
+    }
+
+    private void chooseLogKind(Runnable applyChoice) {
+        LinearLayout content = stack();
+        content.setPadding(dp(16), dp(4), dp(16), 0);
+        EditText search = new EditText(this);
+        search.setSingleLine(true);
+        search.setHint("搜索事件类型");
+        search.setContentDescription("搜索事件类型");
+        search.setTextSize(15);
+        search.setMinHeight(dp(48));
+        content.addView(search);
+        ListView choices = new ListView(this);
+        content.addView(choices, new LinearLayout.LayoutParams(-1, dp(240)));
+        ArrayAdapter<String> labels = new ArrayAdapter<>(this, android.R.layout.simple_list_item_1);
+        choices.setAdapter(labels);
+        ArrayList<Kind> visible = new ArrayList<>();
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("选择事件类型")
+                .setView(content).setNegativeButton("取消", null).create();
+        SearchAction update = query -> {
+            visible.clear();
+            labels.clear();
+            visible.add(null);
+            labels.add("全部事件类型");
+            for (Kind candidate : Kind.values()) {
+                if (PrivacyLog.matchesSearch(candidate, Outcome.OBSERVED, query)) {
+                    visible.add(candidate);
+                    labels.add(candidate.label());
+                }
+            }
+        };
+        update.run("");
+        choices.setOnItemClickListener((parent, view, position, id) -> {
+            kind = visible.get(position);
+            dialog.dismiss();
+            applyChoice.run();
+        });
+        search.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) { update.run(s.toString()); }
+            @Override public void afterTextChanged(Editable editable) {}
+        });
+        dialog.show();
+        dialog.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+                | android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
+    }
+
+    private String filterLabel() {
+        int active = (kind == null ? 0 : 1) + (riskFilter == null ? 0 : 1) + (window == 1 ? 0 : 1);
+        String title = filtersExpanded ? "收起筛选" : "筛选";
+        return active == 0 ? title : title + " · " + active;
+    }
+
+    private String alertLabel() {
+        int level = PrivacyAlerts.level(this);
+        String label = "风险提醒 · " + PrivacyAlerts.LEVELS[level];
+        return level != 0 && !PrivacyAlerts.canNotify(this) ? label + "，系统未允许通知" : label;
     }
 
     private void exportLogs() {
@@ -660,8 +770,14 @@ public final class PrivacyActivity extends Activity {
         Kind selected = kind;
         PrivacyLog.Status status = riskFilter;
         String terms = query;
+        DateFormat dates = DateFormat.getDateInstance(DateFormat.SHORT);
+        String dateLabel = window == 3 ? dates.format(new Date(customStart)) + " 至 "
+                + dates.format(new Date(customEnd)) : LOG_WINDOWS[window];
         new AlertDialog.Builder(this).setTitle("导出脱敏日志？")
-                .setMessage("导出当前筛选匹配的本机事件到下载目录。公开提交前可以先审阅文件。")
+                .setMessage(dateLabel + " · " + (selected == null ? "全部事件" : selected.label())
+                        + " · " + (status == null ? "全部状态" : status.label)
+                        + (terms.isEmpty() ? "" : "\n搜索条件：" + terms)
+                        + "\n\n最多导出 10,000 条到下载目录。公开分享前可先检查文件。")
                 .setNegativeButton("取消", null)
                 .setPositiveButton("导出", (dialog, which) -> worker.execute(() -> {
                     String message;
@@ -725,8 +841,8 @@ public final class PrivacyActivity extends Activity {
 
     private void setDateLabels(Button from, Button to) {
         DateFormat dates = DateFormat.getDateInstance(DateFormat.SHORT);
-        from.setText(dates.format(new Date(customStart)));
-        to.setText(dates.format(new Date(customEnd)));
+        from.setText("开始 " + dates.format(new Date(customStart)));
+        to.setText("结束 " + dates.format(new Date(customEnd)));
     }
 
     private static long startOfDay(long millis) {
@@ -776,29 +892,49 @@ public final class PrivacyActivity extends Activity {
 
     private void displayLogs(List<PrivacyLog.Entry> results) {
         entries.removeAllViews();
-        logCount.setText("显示 " + results.size() + " 条");
+        logCount.setText(results.size() == PrivacyLog.MAX_RESULTS
+                ? "显示最近 " + results.size() + " 条，可缩小筛选范围" : results.size() + " 条记录");
         if (results.isEmpty()) {
             entries.addView(cardText("没有符合条件的记录。"));
             return;
         }
-        DateFormat dates = new SimpleDateFormat("yyyy/MM/dd HH:mm:ss XXX", Locale.getDefault());
+        DateFormat today = new SimpleDateFormat("'今天' HH:mm", Locale.getDefault());
+        DateFormat recent = new SimpleDateFormat("M/d HH:mm", Locale.getDefault());
+        long start = startOfDay(System.currentTimeMillis());
         for (PrivacyLog.Entry entry : results) {
             LinearLayout row = card();
-            row.addView(text(entry.kind.label() + " · " + entry.outcome.label(), 16, INK, true));
-            row.addView(text(dates.format(new Date(entry.timestampMillis)) + " · " + entry.kind.layer(),
-                    13, SECONDARY, false));
+            row.setMinimumHeight(dp(48));
+            row.setFocusable(true);
+            TextView heading = text(entry.kind.label(), 15, INK, true);
+            row.addView(heading);
             PrivacyLog.Status status = PrivacyLog.status(entry.kind, entry.outcome);
-            int color = status == PrivacyLog.Status.RISK ? 0xff8e371c : ACCENT;
-            String version = entry.claudeVersion > 0 ? " · Claude " + entry.claudeVersion : "";
-            row.addView(text(status.label + version, 13, color, true));
-            String evidence = PrivacyLog.evidence(entry.kind, entry.outcome);
-            if (!evidence.isEmpty()) row.addView(text(evidence, 13, SECONDARY, false));
+            int color = status == PrivacyLog.Status.RISK ? 0xff8e371c
+                    : status == PrivacyLog.Status.HANDLED ? ACCENT : SECONDARY;
+            String time = (entry.timestampMillis >= start ? today : recent)
+                    .format(new Date(entry.timestampMillis));
+            String summary = PrivacyLog.displayOutcome(entry.kind, entry.outcome) + " · " + time;
+            row.addView(text(summary, 13, color, false));
+            row.setContentDescription(entry.kind.label() + "，" + summary + "，查看详情");
+            row.setOnClickListener(v -> showLogDetails(entry));
             entries.addView(row);
         }
     }
 
+    private void showLogDetails(PrivacyLog.Entry entry) {
+        DateFormat dates = new SimpleDateFormat("yyyy/MM/dd HH:mm:ss XXX", Locale.getDefault());
+        String context = dates.format(new Date(entry.timestampMillis)) + "\n"
+                + PrivacyLog.status(entry.kind, entry.outcome).label + " · " + entry.kind.layer()
+                + (entry.claudeVersion > 0 ? "\nClaude 版本 " + entry.claudeVersion : "")
+                + "\n事件代码 " + entry.kind.name();
+        new AlertDialog.Builder(this).setTitle(entry.kind.label())
+                .setMessage(PrivacyLog.displayOutcome(entry.kind, entry.outcome) + "\n"
+                        + PrivacyLog.evidence(entry.kind, entry.outcome) + "\n\n" + context)
+                .setPositiveButton("完成", null).show();
+    }
+
     private interface ToggleAction { void onToggle(boolean checked); }
     private interface ItemAction { void onSelection(int index); }
+    private interface SearchAction { void run(String query); }
     private interface Action { void run() throws IOException; }
 
     private AdapterView.OnItemSelectedListener items(ItemAction action) {
@@ -815,7 +951,7 @@ public final class PrivacyActivity extends Activity {
         ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, values);
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         spinner.setAdapter(adapter);
-        spinner.setMinimumHeight(dp(44));
+        spinner.setMinimumHeight(dp(48));
         return spinner;
     }
 
@@ -824,7 +960,7 @@ public final class PrivacyActivity extends Activity {
         LinearLayout top = new LinearLayout(this);
         top.setGravity(Gravity.CENTER_VERTICAL);
         top.setMinimumHeight(dp(48));
-        top.addView(text(title, 17, INK, true), new LinearLayout.LayoutParams(0, -2, 1));
+        top.addView(text(title, 16, INK, true), new LinearLayout.LayoutParams(0, -2, 1));
         Switch toggle = new Switch(this);
         toggle.setShowText(false);
         toggle.setMinimumWidth(dp(52));
@@ -839,7 +975,7 @@ public final class PrivacyActivity extends Activity {
     }
 
     private void section(String title, String subtitle) {
-        body.addView(text(title, 22, INK, true));
+        body.addView(text(title, 18, INK, true));
         body.addView(text(subtitle, 14, SECONDARY, false));
         gap(body, 12);
     }
@@ -881,7 +1017,7 @@ public final class PrivacyActivity extends Activity {
         button.setAllCaps(false);
         button.setText(label);
         button.setTextSize(14);
-        button.setMinHeight(dp(46));
+        button.setMinHeight(dp(48));
         button.setTextColor(primary ? PANEL : ACCENT);
         button.setBackgroundTintList(ColorStateList.valueOf(primary ? ACCENT : PALE));
         return button;

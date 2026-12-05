@@ -37,10 +37,8 @@ final class PrivacyAlerts {
 
     static boolean post(Context context, String title) {
         NotificationManager manager = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
-        if (manager == null) return false;
+        if (manager == null || !canNotify(context)) return false;
         try {
-            if (Build.VERSION.SDK_INT >= 24 && !((Boolean) NotificationManager.class
-                    .getMethod("areNotificationsEnabled").invoke(manager))) return false;
             Notification.Builder builder = new Notification.Builder(context);
             if (Build.VERSION.SDK_INT >= 26) {
                 Class<?> type = Class.forName("android.app.NotificationChannel");
@@ -58,6 +56,19 @@ final class PrivacyAlerts {
                     .setContentIntent(PendingIntent.getActivity(context, 13, open, PendingIntent.FLAG_IMMUTABLE))
                     .setAutoCancel(true).build());
             return true;
+        } catch (ReflectiveOperationException | RuntimeException unavailable) {
+            return false;
+        }
+    }
+
+    static boolean canNotify(Context context) {
+        NotificationManager manager = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (manager == null) return false;
+        try {
+            if (!(Boolean) NotificationManager.class.getMethod("areNotificationsEnabled").invoke(manager)) return false;
+            Object channel = NotificationManager.class.getMethod("getNotificationChannel", String.class)
+                    .invoke(manager, CHANNEL);
+            return channel == null || (Integer) channel.getClass().getMethod("getImportance").invoke(channel) != 0;
         } catch (ReflectiveOperationException | RuntimeException unavailable) {
             return false;
         }
