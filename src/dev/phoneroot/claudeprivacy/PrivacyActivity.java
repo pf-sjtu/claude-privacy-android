@@ -521,6 +521,10 @@ public final class PrivacyActivity extends Activity {
                 "只简化已核验会话请求的语言头。会话正文使用的显示语言不变。",
                 GuardSettings.get(this, GuardSettings.CONVERSATION_LANGUAGE),
                 value -> changeSetting(GuardSettings.CONVERSATION_LANGUAGE, Kind.CONVERSATION_LANGUAGE_SETTING, value));
+        addToggle(diag, "打开帮助页时少传语言偏好",
+                "去掉 Claude 自动附给浏览器的语言偏好。浏览器仍可使用自己的语言设置。",
+                GuardSettings.get(this, GuardSettings.BROWSER_LANGUAGE),
+                value -> changeSetting(GuardSettings.BROWSER_LANGUAGE, Kind.BROWSER_LANGUAGE_SETTING, value));
         addToggle(diag, "Firebase 安装服务阻断", "仅控制 Claude 主进程访问安装服务，可能影响依赖安装实例的功能。",
                 GuardSettings.get(this, GuardSettings.FIREBASE_INSTALL),
                 value -> changeSetting(GuardSettings.FIREBASE_INSTALL, Kind.FIREBASE_INSTALL, value));

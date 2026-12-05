@@ -25,6 +25,20 @@ public final class RequestLanguageTest {
                 conversation.replace("PerformAction", "GetNewConversationDefaults")) == null);
         check(!GuardSettings.defaultEnabled(GuardSettings.STARTUP_LANGUAGE));
         check(!GuardSettings.defaultEnabled(GuardSettings.CONVERSATION_LANGUAGE));
+        check(!GuardSettings.defaultEnabled(GuardSettings.BROWSER_LANGUAGE));
+        check(GuardSettings.isPublishedKey(GuardSettings.BROWSER_LANGUAGE));
+        check(BrowserLanguage.matches("https", "support.claude.com", "", null, null));
+        check(BrowserLanguage.matches("https", "SUPPORT.ANTHROPIC.COM:443", "/", null, null));
+        check(BrowserLanguage.matches("https", "privacy.claude.com", "/articles/10023580", null, null));
+        check(BrowserLanguage.matches("https", "support.claude.com", "/articles/123-help-page/", null, null));
+        check(!BrowserLanguage.matches("https", "support.claude.com", "/auth/login", null, null));
+        check(!BrowserLanguage.matches("https", "support.claude.com", "/articles/123", "redirect=x", null));
+        check(!BrowserLanguage.matches("https", "support.claude.com", "/articles/123", null, "section"));
+        check(!BrowserLanguage.matches("https", "user@support.claude.com", "/", null, null));
+        check(!BrowserLanguage.matches("http", "support.claude.com", "/", null, null));
+        check(!BrowserLanguage.matches("https", "support.claude.com:8443", "/", null, null));
+        check(!BrowserLanguage.matches("https", "support.claude.com.example.org", "/", null, null));
+        check(!BrowserLanguage.matches("https", "support.claude.com", "/articles/123%2fother", null, null));
         System.out.println("Request language preserves the primary language and script on only the verified routes.");
     }
 
