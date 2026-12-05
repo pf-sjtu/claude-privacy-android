@@ -461,6 +461,12 @@ public final class PrivacyActivity extends Activity {
                     log.clear();
                     ui.post(this::refreshLogs);
                 })).show());
+        Button export = button("导出当前筛选", false);
+        export.setOnClickListener(v -> exportLogs());
+        tools.addView(export);
+        tools.addView(text("私有数据库（普通文件管理器不可见）\n"
+                + getDatabasePath("privacy_log.db").getAbsolutePath(), 12, SECONDARY, false));
+        tools.addView(text("导出位置 · " + LogExport.DIRECTORY, 12, SECONDARY, false));
         body.addView(tools);
         logCount = text("正在读取", 13, SECONDARY, true);
         body.addView(logCount);
@@ -488,6 +494,33 @@ public final class PrivacyActivity extends Activity {
             refreshLogs();
         }));
         refreshLogs();
+    }
+
+    private void exportLogs() {
+        long now = System.currentTimeMillis();
+        long start = window == 0 ? startOfDay(now)
+                : window == 1 ? startOfDay(now - 6 * DAY) : window == 3 ? customStart : 0;
+        long end = window == 3 ? customEnd : 0;
+        Kind selected = kind;
+        PrivacyLog.Status status = riskFilter;
+        String terms = query;
+        new AlertDialog.Builder(this).setTitle("导出脱敏日志？")
+                .setMessage("导出当前筛选匹配的本机事件到下载目录。公开提交前可以先审阅文件。")
+                .setNegativeButton("取消", null)
+                .setPositiveButton("导出", (dialog, which) -> worker.execute(() -> {
+                    String message;
+                    try {
+                        message = "已保存到 " + LogExport.save(this,
+                                log.exportRows(start, end, selected, status, terms));
+                    } catch (java.io.IOException | RuntimeException failure) {
+                        message = "导出失败，请检查系统下载目录是否可用。";
+                    }
+                    String result = message;
+                    ui.post(() -> {
+                        if (!isFinishing()) new AlertDialog.Builder(this).setMessage(result)
+                                .setPositiveButton("完成", null).show();
+                    });
+                })).show();
     }
 
     private void retentionDialog() {

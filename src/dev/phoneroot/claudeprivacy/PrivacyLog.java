@@ -180,12 +180,21 @@ public final class PrivacyLog implements AutoCloseable {
     }
 
     public List<Entry> list(long startMillis, long endMillis, Kind kind, Status status, String query) {
+        return readRows(startMillis, endMillis, kind, status, query, MAX_RESULTS);
+    }
+
+    List<Entry> exportRows(long startMillis, long endMillis, Kind kind, Status status, String query) {
+        return readRows(startMillis, endMillis, kind, status, query, 10000);
+    }
+
+    private List<Entry> readRows(long startMillis, long endMillis, Kind kind, Status status,
+                                 String query, int limit) {
         SQLiteDatabase db = store.getWritableDatabase();
         db.beginTransactionNonExclusive();
         try {
             long cutoff = cutoff(System.currentTimeMillis(), readRetentionDays(db));
             deleteBefore(db, cutoff);
-            List<Entry> entries = list(db, Math.max(startMillis, cutoff), endMillis, kind, status, query);
+            List<Entry> entries = list(db, Math.max(startMillis, cutoff), endMillis, kind, status, query, limit);
             db.setTransactionSuccessful();
             return entries;
         } finally {
@@ -194,7 +203,7 @@ public final class PrivacyLog implements AutoCloseable {
     }
 
     private static List<Entry> list(SQLiteDatabase db, long oldest, long endMillis, Kind kind,
-                                    Status status, String query) {
+                                    Status status, String query, int limit) {
         if (endMillis != 0 && endMillis < oldest) {
             return Collections.emptyList();
         }
@@ -217,7 +226,7 @@ public final class PrivacyLog implements AutoCloseable {
         List<Entry> entries = new ArrayList<>();
         try (Cursor rows = db.query(EVENTS, new String[]{"timestamp_ms", "kind", "outcome", "claude_version"},
                 where.toString(), args.toArray(new String[0]), null, null,
-                "timestamp_ms DESC, _id DESC", Integer.toString(MAX_RESULTS))) {
+                "timestamp_ms DESC, _id DESC", Integer.toString(limit))) {
             while (rows.moveToNext()) {
                 entries.add(new Entry(rows.getLong(0), Kind.valueOf(rows.getString(1)),
                         Outcome.valueOf(rows.getString(2)), rows.getLong(3)));
