@@ -377,6 +377,10 @@ public final class PrivacyActivity extends Activity {
                 "用所选时区显示定时搜索结果，并解释新建单次事件中未指定偏移的时间。",
                 GuardSettings.get(this, GuardSettings.CALENDAR_TIME_ZONE),
                 value -> changeSetting(GuardSettings.CALENDAR_TIME_ZONE, Kind.CALENDAR_TIME_SETTING, value));
+        addToggle(card, "内嵌网页使用所选时区",
+                "仅在已验证的 WebView 版本生效。开启、关闭或更换时区后，请重开 Claude。",
+                GuardSettings.get(this, GuardSettings.WEB_TIME_ZONE),
+                value -> changeSetting(GuardSettings.WEB_TIME_ZONE, Kind.WEB_TIME_ZONE_SETTING, value));
         timeZoneFeedback = text("", 14, SECONDARY, false);
         timeZoneFeedback.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         timeZoneFeedback.setVisibility(View.GONE);

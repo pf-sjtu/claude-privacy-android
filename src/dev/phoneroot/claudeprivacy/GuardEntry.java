@@ -328,6 +328,12 @@ public final class GuardEntry implements IXposedHookLoadPackage {
                 ? configuredTimeZone(config) : UserTimeZone.FOLLOW_PHONE;
     }
 
+    String configuredWebZone() {
+        Bundle config = configuration();
+        return config != null && config.getBoolean(GuardSettings.WEB_TIME_ZONE, false)
+                ? configuredTimeZone(config) : UserTimeZone.FOLLOW_PHONE;
+    }
+
     private String configuredTimeZone(Bundle config) {
         String id = UserTimeZone.normalize(config == null ? "" : config.getString(GuardSettings.USER_TIME_ZONE, ""));
         return id == null ? UserTimeZone.FOLLOW_PHONE : id;

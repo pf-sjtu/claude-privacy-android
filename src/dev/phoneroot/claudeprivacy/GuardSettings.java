@@ -23,9 +23,10 @@ final class GuardSettings {
     static final String DEVICE_APP_USAGE = "device_app_usage";
     static final String USER_TIME_ZONE = "user_time_zone";
     static final String CALENDAR_TIME_ZONE = "calendar_time_zone";
+    static final String WEB_TIME_ZONE = "web_time_zone";
     private static final String[] PUBLISHED_KEYS = {
         DATADOG, SENTRY, SEGMENT, FIRST_PARTY, FIREBASE_INSTALL, FIREBASE_PUSH, PUSH_BINDING,
-        DEVICE_APP_SEARCH, DEVICE_APP_USAGE, CALENDAR_TIME_ZONE
+        DEVICE_APP_SEARCH, DEVICE_APP_USAGE, CALENDAR_TIME_ZONE, WEB_TIME_ZONE
     };
     static final String CHECK_ONLY = "check_only";
     static final String REJECT_CAPTURE = "reject_capture";
@@ -43,7 +44,7 @@ final class GuardSettings {
     static boolean defaultEnabled(String key) {
         return !VIDEO_MUTE.equals(key)
                 && !FIREBASE.equals(key) && !FIREBASE_INSTALL.equals(key) && !FIREBASE_PUSH.equals(key)
-                && !PUSH_BINDING.equals(key) && !CALENDAR_TIME_ZONE.equals(key);
+                && !PUSH_BINDING.equals(key) && !CALENDAR_TIME_ZONE.equals(key) && !WEB_TIME_ZONE.equals(key);
     }
 
     static boolean isPublishedKey(String key) {

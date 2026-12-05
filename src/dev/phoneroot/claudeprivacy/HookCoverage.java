@@ -49,7 +49,8 @@ final class HookCoverage {
         CHAT_TIME_ZONE("普通聊天请求中的时区", true),
         APP_TIME_ZONE_SOURCE("Claude 时区读取层", true),
         CALENDAR_TIME_READ("本机日历搜索时间显示", true),
-        CALENDAR_TIME_WRITE("本机日历新建定时事件", true);
+        CALENDAR_TIME_WRITE("本机日历新建定时事件", true),
+        WEB_TIME_ZONE("内嵌网页时区接收器", true);
 
         final String label;
         final boolean versionSpecific;
