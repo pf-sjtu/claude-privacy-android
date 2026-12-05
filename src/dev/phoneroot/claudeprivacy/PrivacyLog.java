@@ -65,7 +65,17 @@ public final class PrivacyLog implements AutoCloseable {
         FID_CREATE("Firebase 安装注册路由", "URL 构造"),
         FID_REFRESH("Firebase 安装凭据刷新路由", "URL 构造"),
         FCM_TOPIC("Firebase 推送主题路由", "URL 构造"),
-        FCM_TOKEN("Firebase Messaging 取令牌", "SDK 调用");
+        FCM_TOKEN("Firebase Messaging 取令牌", "SDK 调用"),
+        SIFT_BODY_ENCODED("Sift 压缩请求体已关联", "请求体交接"),
+        SIFT_BODY_LINKED("Sift 框架请求体已关联", "请求体对象"),
+        SIFT_DIRECT_POST("Sift 请求已关联至接收主机", "请求提交"),
+        SIFT_HTTP_2XX("Sift 同一交换收到 2xx", "HTTP 回执"),
+        SIFT_HTTP_OTHER("Sift 同一交换收到非 2xx", "HTTP 回执"),
+        SIFT_HTTP_ADDRESSES("Sift 有回执 · 本地接口地址", "HTTP 回执"),
+        SIFT_HTTP_BUILD("Sift 有回执 · 型号或构建", "HTTP 回执"),
+        SIFT_HTTP_ID("Sift 有回执 · Android ID", "HTTP 回执"),
+        SIFT_HTTP_RADIO("Sift 有回执 · SIM 或运营商", "HTTP 回执"),
+        SIFT_HTTP_APPS("Sift 有回执 · 应用列表", "HTTP 回执");
 
         private final String label;
         private final String layer;
@@ -143,6 +153,9 @@ public final class PrivacyLog implements AutoCloseable {
         if ("TLS 尝试".equals(kind.layer())) return "已知主机的握手尝试；发送状态和接收端内容未核验。";
         if ("序列化".equals(kind.layer())) return "Sift 单条事件序列化时字段非空。这个阶段也用于本地去重。";
         if (kind == Kind.SIFT_BATCH_APPS_EMPTY) return "这次核对的设备条目没有非空应用列表；不能推广到其他批次。";
+        if (kind == Kind.SIFT_BODY_ENCODED) return "Sift 外层上传批次已关联到交给请求构建器的压缩对象。";
+        if (kind == Kind.SIFT_BODY_LINKED) return "同一个框架请求体对象包含 Sift 上传批次；尚无发送或回执证据。";
+        if ("HTTP 回执".equals(kind.layer())) return "同一请求和网络交换在客户端返回 HTTP 回执；未读取响应内容，服务器留存未知。";
         if ("上传批次序列化".equals(kind.layer())) return "在 Sift 外层上传批次序列化期间观察到。未记录值，也未核验是否发出或到达。";
         if (kind == Kind.FID_CREATE || kind == Kind.FID_REFRESH || kind == Kind.FCM_TOPIC) {
             return "观察到精确的 Firebase 路由构造；未记录标识，也未核验发出或绑定。";

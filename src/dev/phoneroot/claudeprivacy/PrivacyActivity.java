@@ -34,6 +34,7 @@ import java.util.Locale;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Date;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -56,6 +57,7 @@ public final class PrivacyActivity extends Activity {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private ClaudePermissions permissions;
     private NotificationControl notifications;
+    private EnumMap<Permission, ClaudePermissions.AppOpMode> permissionOps = new EnumMap<>(Permission.class);
     private PrivacyLog log;
     private LinearLayout body;
     private LinearLayout entries;
@@ -183,11 +185,12 @@ public final class PrivacyActivity extends Activity {
         if (busy) return;
         worker.execute(() -> {
             ClaudePermissions.Snapshot state = permissions.read();
-            ClaudePermissions.AppOpMode mic = ClaudePermissions.AppOpMode.UNKNOWN;
+            EnumMap<Permission, ClaudePermissions.AppOpMode> ops = new EnumMap<>(Permission.class);
             NotificationControl.State notice = NotificationControl.State.UNKNOWN;
-            try { mic = permissions.appOp(Permission.MICROPHONE); } catch (IOException ignored) {}
-            try { notice = notifications.read(); } catch (IOException ignored) {}
-            final ClaudePermissions.AppOpMode micMode = mic;
+            try { ops.putAll(permissions.appOps(state)); } catch (IOException ignored) {}
+            if (state.canChange()) {
+                try { notice = notifications.read(); } catch (IOException ignored) {}
+            }
             final NotificationControl.State noticeState = notice;
             List<PrivacyLog.Entry> last = log.list(0, 0, Kind.MODULE, "");
             if (!last.isEmpty()) {
@@ -195,13 +198,15 @@ public final class PrivacyActivity extends Activity {
                         .format(new Date(last.get(0).timestampMillis));
             }
             ui.post(() -> {
-                if (run == generation && !isFinishing() && !busy) showPermissionRows(state, micMode, noticeState);
+                if (run == generation && !isFinishing() && !busy) {
+                    permissionOps = ops;
+                    showPermissionRows(state, noticeState);
+                }
             });
         });
     }
 
-    private void showPermissionRows(ClaudePermissions.Snapshot state,
-                                    ClaudePermissions.AppOpMode micMode, NotificationControl.State notice) {
+    private void showPermissionRows(ClaudePermissions.Snapshot state, NotificationControl.State notice) {
         body.removeAllViews();
         section("Claude 权限", "开关无需重启手机。撤销运行时权限可能结束 Claude。");
         if (!status.isEmpty()) body.addView(cardText(status));
@@ -210,7 +215,7 @@ public final class PrivacyActivity extends Activity {
             return;
         }
         LinearLayout tabs = new LinearLayout(this);
-        String[] labels = {"日常功能", "敏感读取", "网络与账号"};
+        String[] labels = {"日常功能", "敏感访问", "网络与账号"};
         for (int i = 0; i < labels.length; i++) {
             final int tier = i;
             Button select = button(labels[i], i == permissionTier);
@@ -219,7 +224,7 @@ public final class PrivacyActivity extends Activity {
             select.setOnClickListener(v -> {
                 if (permissionTier != tier) {
                     permissionTier = tier;
-                    showPermissionRows(state, micMode, notice);
+                    showPermissionRows(state, notice);
                 }
             });
         }
@@ -227,31 +232,46 @@ public final class PrivacyActivity extends Activity {
         switch (permissionTier) {
             case 1: showSensitivePermissions(state); break;
             case 2: showNetworkPermissions(); break;
-            default: showDailyPermissions(state, micMode, notice);
+            default: showDailyPermissions(state, notice);
         }
     }
 
-    private void showDailyPermissions(ClaudePermissions.Snapshot state,
-                                      ClaudePermissions.AppOpMode micMode, NotificationControl.State notice) {
-        section("按功能授权", "需要时再授权。日历写入可以单独开启。");
+    private void showDailyPermissions(ClaudePermissions.Snapshot state, NotificationControl.State notice) {
+        section("日常功能", "按需授权语音和日程。通知允许后可单独调整类别。");
         LinearLayout audio = card();
-        String micNote = "用于语音输入。需要时可开启，使用后可撤回。";
-        if (state.granted(Permission.MICROPHONE) && micMode == ClaudePermissions.AppOpMode.DENIED) {
-            micNote = "Android 已授予，AppOps 仍拒绝。请查看系统权限设置。";
-        } else if (state.granted(Permission.MICROPHONE) && micMode == ClaudePermissions.AppOpMode.FOREGROUND) {
-            micNote = "系统只在使用时允许。";
+        addPermission(audio, state, Permission.MICROPHONE, "麦克风", "用于 Claude 语音输入。", Kind.MICROPHONE);
+        if (state.declared(Permission.MICROPHONE)) {
+            Button microphone = button("打开系统麦克风授权", false);
+            microphone.setOnClickListener(v -> startActivity(permissions.permissionsIntent()));
+            audio.addView(microphone);
+            audio.addView(text("可在 Claude 的系统权限或系统弹窗选择「仅在使用时」或「仅本次」，选项随 Android 版本而异。",
+                    13, SECONDARY, false));
         }
-        addPermission(audio, state, Permission.MICROPHONE, "麦克风", micNote, Kind.MICROPHONE);
-        addPermission(audio, state, Permission.CALENDAR_WRITE, "写入日历",
-                "可以允许新建或更新本地日程，同时保持日历读取关闭。", Kind.CALENDAR);
         body.addView(audio);
+
+        LinearLayout calendar = card();
+        addPermission(calendar, state, Permission.CALENDAR_WRITE, "写入日历",
+                "允许访问系统的日程写入能力，包括修改或删除。创建日程需要 Claude 支持。",
+                Kind.CALENDAR);
+        calendar.addView(text("读取日历 · " + accessLabel(state, Permission.CALENDAR_READ), 14, SECONDARY, false));
+        if (state.declared(Permission.CALENDAR_READ)) {
+            Button read = button("管理日历读取", false);
+            read.setOnClickListener(v -> {
+                permissionTier = 1;
+                showPermissionRows(state, notice);
+            });
+            calendar.addView(read);
+        }
+        body.addView(calendar);
 
         LinearLayout delivery = card();
         if (notice == NotificationControl.State.UNKNOWN) {
             delivery.addView(text("通知显示", 17, INK, true));
             delivery.addView(text("系统回读不可用，请前往系统设置管理。", 14, SECONDARY, false));
         } else {
-            addToggle(delivery, "通知显示", "总开关控制设备上显示通知。通知类别由 Android 管理。",
+            addToggle(delivery, "通知显示", notice == NotificationControl.State.ENABLED
+                    ? "系统允许展示。实际展示还受通知类别和勿扰模式影响。"
+                    : "系统已关闭展示。开启后可选择保留的通知类别。",
                     notice == NotificationControl.State.ENABLED,
                     value -> change(Kind.NOTIFICATION, value, () -> notifications.set(value)));
         }
@@ -267,6 +287,10 @@ public final class PrivacyActivity extends Activity {
         section("能读取本机数据的权限", "需要分享位置时可先选择粗略位置。系统已有授权会如实显示。");
         LinearLayout location = card();
         location.addView(text("位置 · " + locationLabel(state.location), 17, INK, true));
+        if (state.declared(Permission.COARSE_LOCATION)) {
+            location.addView(text("粗略 · " + accessLabel(state, Permission.COARSE_LOCATION)
+                    + "    精确 · " + accessLabel(state, Permission.FINE_LOCATION), 14, SECONDARY, false));
+        }
         Button locationMode = button("调整定位", false);
         locationMode.setEnabled(state.canChange() && state.declared(Permission.COARSE_LOCATION));
         locationMode.setOnClickListener(v -> new AlertDialog.Builder(this).setTitle("Claude 定位")
@@ -284,24 +308,40 @@ public final class PrivacyActivity extends Activity {
         LinearLayout access = card();
         addPermission(access, state, Permission.CALENDAR_READ, "读取日历", "允许读取 Android 本地日历。", Kind.CALENDAR);
         addPermission(access, state, Permission.CAMERA, "相机", "系统相机权限。已选附件另由附件面板管理。", Kind.PERMISSION);
-        Permission[] conditional = {Permission.STORAGE, Permission.PHOTOS, Permission.VIDEOS, Permission.MEDIA_AUDIO,
-                Permission.CONTACTS_READ, Permission.CONTACTS_WRITE, Permission.PHONE_STATE, Permission.PHONE_NUMBER,
-                Permission.SMS_READ, Permission.SMS_SEND, Permission.BODY_SENSORS, Permission.BACKGROUND_SENSORS,
-                Permission.ACTIVITY_RECOGNITION, Permission.BLUETOOTH_SCAN, Permission.BLUETOOTH_CONNECT,
-                Permission.BLUETOOTH_ADVERTISE, Permission.NEARBY_WIFI};
-        String[] names = {"共享存储", "读取照片", "读取视频", "读取音频", "读取联系人", "写入联系人",
-                "电话状态", "电话号码", "读取短信", "发送短信", "身体传感器", "后台传感器", "识别活动",
-                "扫描蓝牙", "蓝牙连接", "蓝牙广播", "附近 Wi-Fi"};
-        for (int i = 0; i < conditional.length; i++) {
-            if (state.declared(conditional[i])) addPermission(access, state, conditional[i], names[i],
-                    "仅改变 Claude 的系统授权。", Kind.PERMISSION);
-        }
-        access.addView(text("选择单个附件由 Android 临时授权。健康数据与外部连接器有各自的授权入口。",
+        body.addView(access);
+        addPermissionFamily(state, "文件与媒体", "优先使用文件选择器，仅交付选中的附件。",
+                new Permission[]{Permission.STORAGE, Permission.PHOTOS, Permission.VIDEOS, Permission.MEDIA_AUDIO},
+                new String[]{"读取共享存储", "读取照片", "读取视频", "读取音频"});
+        addPermissionFamily(state, "联系人与通信", "分别控制读取、写入和发送。建议按具体功能授权。",
+                new Permission[]{Permission.CONTACTS_READ, Permission.CONTACTS_WRITE, Permission.PHONE_STATE,
+                        Permission.PHONE_NUMBER, Permission.SMS_READ, Permission.SMS_SEND},
+                new String[]{"读取联系人", "写入联系人", "电话状态", "电话号码", "读取短信", "发送短信"});
+        addPermissionFamily(state, "传感器与附近设备", "可独立管理前后台传感器、活动识别及蓝牙能力。",
+                new Permission[]{Permission.BODY_SENSORS, Permission.BACKGROUND_SENSORS,
+                        Permission.ACTIVITY_RECOGNITION, Permission.BLUETOOTH_SCAN, Permission.BLUETOOTH_CONNECT,
+                        Permission.BLUETOOTH_ADVERTISE, Permission.NEARBY_WIFI},
+                new String[]{"身体传感器", "后台传感器", "识别活动", "扫描蓝牙", "蓝牙连接", "蓝牙广播", "附近 Wi-Fi"});
+        LinearLayout systemControls = card();
+        systemControls.addView(text("单个附件由文件选择器授权。健康数据请在 Health Connect 里管理，账号连接器请在 Claude 里管理。",
                 14, SECONDARY, false));
         Button system = button("Claude 其他系统权限", false);
         system.setOnClickListener(v -> startActivity(permissions.permissionsIntent()));
-        access.addView(system);
-        body.addView(access);
+        systemControls.addView(system);
+        body.addView(systemControls);
+    }
+
+    private void addPermissionFamily(ClaudePermissions.Snapshot state, String title, String detail,
+                                     Permission[] items, String[] names) {
+        LinearLayout group = card();
+        group.addView(text(title, 17, INK, true));
+        group.addView(text(detail, 14, SECONDARY, false));
+        boolean visible = false;
+        for (int i = 0; i < items.length; i++) {
+            if (!state.declared(items[i])) continue;
+            addPermission(group, state, items[i], names[i], "", Kind.PERMISSION);
+            visible = true;
+        }
+        if (visible) body.addView(group);
     }
 
     private void showNetworkPermissions() {
@@ -344,9 +384,21 @@ public final class PrivacyActivity extends Activity {
             gap(parent, 10);
             return;
         }
-        Switch toggle = addToggle(parent, name, note, state.granted(permission),
+        String detail = accessLabel(state, permission) + (note.isEmpty() ? "" : "\n" + note);
+        Switch toggle = addToggle(parent, name, detail, state.granted(permission),
                 value -> change(kind, value, () -> permissions.set(permission, value)));
         toggle.setEnabled(state.canChange());
+    }
+
+    private String accessLabel(ClaudePermissions.Snapshot state, Permission permission) {
+        if (!state.declared(permission)) return "当前版本未声明";
+        switch (ClaudePermissions.access(state.granted(permission), permissionOps.get(permission))) {
+            case CLOSED: return "未授权";
+            case SYSTEM_RESTRICTED: return "已授权 · AppOps 拒绝";
+            case FOREGROUND: return "已授权 · 使用时允许";
+            case GRANTED: return "已授权 · AppOps 允许";
+            default: return "已授权 · 适用系统限制";
+        }
     }
 
     private void change(Kind kind, boolean enabled, Action action) {

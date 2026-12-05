@@ -6,6 +6,7 @@ import java.util.Set;
 import java.io.IOException;
 import java.util.Collection;
 import java.util.Locale;
+import java.util.List;
 
 import de.robv.android.xposed.XC_MethodHook;
 import de.robv.android.xposed.XposedHelpers;
@@ -15,6 +16,8 @@ final class VerifiedNetwork {
     static final long VERSION = 26120319L;
 
     private static final ThreadLocal<Set<String>> siftBatch = new ThreadLocal<>();
+    private static final ThreadLocal<Set<String>> encoding = new ThreadLocal<>();
+    private static final BodyEvidence bodies = new BodyEvidence();
     private static final String CHECKED_APPS = "checked_app_list";
 
     private VerifiedNetwork() {}
@@ -62,6 +65,7 @@ final class VerifiedNetwork {
     static void install(ClassLoader loader, GuardEntry guard) {
         guard.safeHook(() -> hookChain(loader, guard), "verified request chain");
         guard.safeHook(() -> hookOuterBatch(loader, guard), "Sift outer upload batch");
+        guard.safeHook(() -> hookBodyEncoding(loader, guard), "Sift body correlation");
         guard.safeHook(() -> XposedHelpers.findAndHookMethod(
                 "com.google.firebase.messaging.FirebaseMessaging", loader, "B", new XC_MethodHook() {
                     @Override protected void beforeHookedMethod(MethodHookParam call) {
@@ -83,6 +87,15 @@ final class VerifiedNetwork {
                             (String) XposedHelpers.getObjectField(input, "C"),
                             (String) XposedHelpers.getObjectField(url, "F"),
                             (String) XposedHelpers.callMethod(url, "C"));
+                    List<String> fields = correlatedFields(input);
+                    if (fields != null) {
+                        guard.observe("SIFT_BODY_LINKED");
+                        if ("api3.siftscience.com".equalsIgnoreCase(
+                                (String) XposedHelpers.getObjectField(url, "F"))) {
+                            guard.observe("SIFT_DIRECT_POST");
+                            call.setObjectExtra("claudeprivacy.sift_fields", fields);
+                        }
+                    }
                     if (kind == null) return;
                     guard.observe(kind);
                     String rule = "FIRST_PARTY_REQUEST".equals(kind) ? GuardSettings.FIRST_PARTY
@@ -95,7 +108,77 @@ final class VerifiedNetwork {
                     guard.observe("COVERAGE");
                 }
             }
+
+            @Override protected void afterHookedMethod(MethodHookParam call) {
+                Object metadata = call.getObjectExtra("claudeprivacy.sift_fields");
+                if (!(metadata instanceof List) || call.hasThrowable() || call.getResult() == null) return;
+                try {
+                    Object response = call.getResult();
+                    Object exchange = XposedHelpers.getObjectField(call.thisObject, "F");
+                    if (exchange == null || exchange != XposedHelpers.getObjectField(response, "F8")
+                            || call.args[0] != XposedHelpers.getObjectField(response, "X")) return;
+                    int status = XposedHelpers.getIntField(response, "DX");
+                    guard.observe(status >= 200 && status < 300 ? "SIFT_HTTP_2XX" : "SIFT_HTTP_OTHER");
+                    if (status >= 200 && status < 300) {
+                        for (Object field : (List<?>) metadata) {
+                            guard.observe("SIFT_HTTP_" + ((String) field).substring(5));
+                        }
+                    }
+                } catch (RuntimeException | LinkageError unsupported) {
+                    guard.observe("COVERAGE");
+                }
+            }
         });
+    }
+
+    private static List<String> correlatedFields(Object request) {
+        if (!"POST".equals(XposedHelpers.getObjectField(request, "C"))) return null;
+        Object body = XposedHelpers.getObjectField(request, "F");
+        if (body == null) return null;
+        if ("i15.m".equals(body.getClass().getName())) body = XposedHelpers.getObjectField(body, "C");
+        if (body == null || !"q01.bp".equals(body.getClass().getName())) return null;
+        return bodies.fields(XposedHelpers.getObjectField(body, "D"));
+    }
+
+    private static void hookBodyEncoding(ClassLoader loader, GuardEntry guard) {
+        XposedHelpers.findAndHookMethod("j60.w", loader, "invokeSuspend", Object.class, new XC_MethodHook() {
+            @Override protected void beforeHookedMethod(MethodHookParam call) {
+                call.setObjectExtra("claudeprivacy.previous_encoder", encoding.get());
+                encoding.set(new HashSet<>());
+            }
+
+            @Override protected void afterHookedMethod(MethodHookParam call) {
+                Object previous = call.getObjectExtra("claudeprivacy.previous_encoder");
+                if (previous == null) encoding.remove();
+                else restoreEncoder(previous);
+            }
+        });
+        XposedHelpers.findAndHookMethod("i14.m", loader, "D", String.class, String.class,
+                XposedHelpers.findClass("q22.p", loader), new XC_MethodHook() {
+                    @Override protected void afterHookedMethod(MethodHookParam call) {
+                        Set<String> fields = encoding.get();
+                        if (call.hasThrowable() || fields == null || !fields.contains("SIFT_BATCH")
+                                || !"application/json".equals(call.args[0]) || !"gzip".equals(call.args[1])) return;
+                        try {
+                            if (!"v3/accounts/{account}/mobile_events".equals(
+                                    XposedHelpers.getObjectField(call.thisObject, "C"))) return;
+                            Object body = XposedHelpers.getObjectField(call.thisObject, "N");
+                            if (body == null || !"i14.bm".equals(body.getClass().getName())
+                                    || call.args[2] != XposedHelpers.getObjectField(body, "C")) return;
+                            Set<String> snapshot = new HashSet<>(fields);
+                            snapshot.remove("SIFT_BATCH");
+                            bodies.record(call.args[2], snapshot);
+                            guard.observe("SIFT_BODY_ENCODED");
+                        } catch (RuntimeException | LinkageError unsupported) {
+                            guard.observe("COVERAGE");
+                        }
+                    }
+                });
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void restoreEncoder(Object previous) {
+        encoding.set((Set<String>) previous);
     }
 
     private static void hookOuterBatch(ClassLoader loader, GuardEntry guard) {
@@ -113,6 +196,11 @@ final class VerifiedNetwork {
                             boolean checkedApps = fields.remove(CHECKED_APPS);
                             if (checkedApps && !fields.contains("SIFT_APPS")) {
                                 guard.observe("SIFT_BATCH_APPS_EMPTY");
+                            }
+                            Set<String> body = encoding.get();
+                            if (body != null) {
+                                body.add("SIFT_BATCH");
+                                body.addAll(fields);
                             }
                             for (String field : fields) guard.observe("SIFT_BATCH_" + field.substring(5));
                         }

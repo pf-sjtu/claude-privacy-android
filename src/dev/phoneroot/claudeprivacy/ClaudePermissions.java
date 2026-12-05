@@ -15,6 +15,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.EnumSet;
+import java.util.EnumMap;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
@@ -274,27 +275,51 @@ public final class ClaudePermissions {
                 + permission.name);
     }
 
-    /** Optional worker-thread readback. UID override has precedence over a package AppOp. */
-    public AppOpMode appOp(Permission permission) throws IOException {
-        Objects.requireNonNull(permission, "permission");
-        if (!read().declared(permission) || permission.appOpName == null) {
-            return AppOpMode.UNKNOWN;
+    /** Read the package once so every visible permission uses the same AppOps snapshot. */
+    public EnumMap<Permission, AppOpMode> appOps(Snapshot snapshot) throws IOException {
+        EnumMap<Permission, AppOpMode> modes = new EnumMap<>(Permission.class);
+        if (!snapshot.canChange()) return modes;
+        String result = root("cmd appops get --user 0 " + PACKAGE);
+        for (Permission permission : Permission.values()) {
+            if (snapshot.declared(permission) && permission.appOpName != null) {
+                modes.put(permission, parseAppOp(result, permission.appOpName));
+            }
         }
-        String result = root("cmd appops get --user 0 " + PACKAGE + " " + permission.appOpName);
-        return parseAppOp(result, permission.appOpName);
+        return modes;
+    }
+
+    enum Access { CLOSED, SYSTEM_RESTRICTED, FOREGROUND, GRANTED, GRANT_ONLY }
+
+    static Access access(boolean granted, AppOpMode mode) {
+        if (!granted) return Access.CLOSED;
+        if (mode == AppOpMode.DENIED) return Access.SYSTEM_RESTRICTED;
+        if (mode == AppOpMode.FOREGROUND) return Access.FOREGROUND;
+        if (mode == AppOpMode.ALLOWED) return Access.GRANTED;
+        return Access.GRANT_ONLY;
     }
 
     static AppOpMode parseAppOp(String output, String op) {
-        Pattern line = Pattern.compile("(?im)^\\s*(Uid mode:\\s*)?"
-                + Pattern.quote(op) + ":\\s*([a-z_]+)");
+        Pattern line = Pattern.compile("(?i)^[ \\t]*" + Pattern.quote(op) + ":[ \\t]*([a-z_]+)");
+        boolean uidSection = false;
         Matcher matches = line.matcher(output);
         AppOpMode packageMode = AppOpMode.UNKNOWN;
-        while (matches.find()) {
-            AppOpMode mode = parseMode(matches.group(2));
-            if (matches.group(1) != null && mode != AppOpMode.DEFAULT) {
-                return mode;
+        for (String row : output.split("\\r?\\n")) {
+            String trimmed = row.trim();
+            boolean inlineUid = trimmed.regionMatches(true, 0, "Uid mode:", 0, 9);
+            if (inlineUid) {
+                trimmed = trimmed.substring(9).trim();
+                uidSection = trimmed.isEmpty();
+            } else if (!row.isEmpty() && !Character.isWhitespace(row.charAt(0))) {
+                uidSection = false;
             }
-            packageMode = mode;
+            matches.reset(trimmed);
+            if (!matches.find()) continue;
+            AppOpMode mode = parseMode(matches.group(1));
+            if (inlineUid || uidSection) {
+                if (mode != AppOpMode.DEFAULT) return mode;
+            } else {
+                packageMode = mode;
+            }
         }
         if (packageMode == AppOpMode.UNKNOWN && output.contains("Default mode:")) {
             return AppOpMode.DEFAULT;
