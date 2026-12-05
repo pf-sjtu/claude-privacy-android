@@ -109,6 +109,7 @@ fi
 "${signer[@]}" verify --verbose --print-certs \
     --min-sdk-version 30 --max-sdk-version 30 "$work/signed.apk"
 "$zipalign" -c 4 "$work/signed.apk"
+bash "$module/tests/verify-apk.sh" "$aapt" "$work/signed.apk"
 "$aapt" dump permissions "$work/signed.apk"
 cp "$work/signed.apk" "$output"
 sha256sum "$output"

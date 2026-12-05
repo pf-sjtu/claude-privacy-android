@@ -28,6 +28,8 @@
 
 当前主要实测环境为 Android 11 与 Vector 2.2。兼容性取决于 Android、Xposed 实现、Claude 版本和设备编解码能力。
 
+应用图标使用独立的盾牌标记，支持 Android 自适应遮罩和 Android 13 起的主题图标。构建会检查最终 APK 的图标、启动入口、传统 Xposed 入口及仅推荐 Claude 的作用域。
+
 ## 社区共创
 
 欢迎体验、提交 issue 或 PR。升级后如果出现新的权限、附件通路、观察点失效或误判，请提供经过脱敏的 Android／Claude／Vector 版本、触发步骤和证据层。请用自己生成的合成样本；公开 issue 请勿放入账号、聊天、原附件、完整抓包和系统日志。见 [贡献指南](CONTRIBUTING.md)。

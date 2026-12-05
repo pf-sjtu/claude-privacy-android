@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="privacy_icon_background">#17362F</color>
+    <item type="mipmap" name="privacy_icon">@drawable/privacy_icon</item>
+</resources>
