@@ -8,7 +8,7 @@ import android.os.Bundle;
 final class HookCoverage {
     private static final String STORE = "hook_coverage";
     private static final int REVISION = 1;
-    static final int MODULE_VERSION = 28;
+    static final int MODULE_VERSION = 29;
 
     enum Point {
         LIFECYCLE("启动与前后台"),
@@ -39,7 +39,8 @@ final class HookCoverage {
         FIRST_PARTY_BATCH("第一方批次字段与压缩体", true),
         SENTRY_ITEMS("Sentry 诊断内容类别", true),
         SENTRY_TRANSPORT("Sentry 上传前拒绝", true),
-        DATADOG_BATCH("Datadog 诊断内容类别", true);
+        DATADOG_BATCH("Datadog 诊断内容类别", true),
+        SEGMENT_WEB("内嵌网页统计请求", true);
 
         final String label;
         final boolean versionSpecific;

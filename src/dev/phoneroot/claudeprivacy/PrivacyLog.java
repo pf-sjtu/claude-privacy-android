@@ -100,6 +100,7 @@ public final class PrivacyLog implements AutoCloseable {
         FP_SCAN_LIMIT("第一方批次 · 字段扫描达到上限", "第一方批次字段"),
         FP_EVENT_UNKNOWN("第一方批次 · 事件类型未归类", "第一方批次字段"),
         SEGMENT_REQUEST("Segment 批量事件", "请求提交"),
+        SEGMENT_WEB_REQUEST("内嵌网页的使用统计", "网页请求"),
         SIFT_REQUEST("Sift 风控事件", "请求提交"),
         SIFT_ID("Sift · Android ID", "序列化"),
         SIFT_RADIO("Sift · SIM 或运营商", "序列化"),
@@ -286,6 +287,8 @@ public final class PrivacyLog implements AutoCloseable {
         if (kind == Kind.DOCUMENT && result == Outcome.OBSERVED) return "旧版本文档保留原内部元数据；未核验上传。";
         if (kind == Kind.UPDATE) return "Claude 已更新，请复测观察点和防护入口。";
         if (kind == Kind.COVERAGE) return "有观察点安装失败、运行时形状不匹配或版本尚未核验。可查看覆盖面板与相关运行日志。";
+        if (kind == Kind.SEGMENT_WEB_REQUEST) return result == Outcome.BLOCKED
+                ? "模块已在本机拒绝这次网页请求。" : "网页尝试连接已知统计入口，送达情况未知。";
         if (result == Outcome.BLOCKED && (kind == Kind.SENTRY || kind == Kind.SEGMENT
                 || kind == Kind.FIREBASE || kind == Kind.FIREBASE_INSTALL || kind == Kind.FIREBASE_PUSH
                 || kind == Kind.FIRST_PARTY_REQUEST

@@ -93,7 +93,7 @@ public final class GuardProvider extends ContentProvider {
             case SIFT_SDK_HTTP_ID: case SIFT_SDK_HTTP_RADIO: case SIFT_SDK_HTTP_APPS:
                 return outcome == PrivacyLog.Outcome.OBSERVED;
             case SENTRY: case SEGMENT: case FIREBASE: case FIREBASE_INSTALL: case FIREBASE_PUSH:
-            case FIRST_PARTY_REQUEST: case SEGMENT_REQUEST: case PUSH_BINDING_REQUEST:
+            case FIRST_PARTY_REQUEST: case SEGMENT_REQUEST: case SEGMENT_WEB_REQUEST: case PUSH_BINDING_REQUEST:
                 return outcome == PrivacyLog.Outcome.OBSERVED || outcome == PrivacyLog.Outcome.BLOCKED;
             default: return false;
         }

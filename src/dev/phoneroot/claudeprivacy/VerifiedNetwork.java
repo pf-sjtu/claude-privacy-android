@@ -1,5 +1,11 @@
 package dev.phoneroot.claudeprivacy;
 
+import android.net.Uri;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebView;
+
+import java.io.ByteArrayInputStream;
 import java.util.HashSet;
 import java.util.Set;
 
@@ -87,6 +93,7 @@ final class VerifiedNetwork {
     static void install(ClassLoader loader, GuardEntry guard) {
         SentryEvidence.install(loader, guard);
         guard.safeHook(Point.REQUESTS, () -> hookChain(loader, guard));
+        guard.safeHook(Point.SEGMENT_WEB, () -> hookSegmentWeb(loader, guard));
         guard.safeHook(Point.DATADOG_BATCH, () -> hookDatadogBatch(loader, guard));
         guard.safeHook(Point.FIRST_PARTY_BATCH, () -> hookFirstPartyEncoding(loader, guard));
         guard.safeHook(Point.SIFT_BATCH, () -> hookOuterBatch(loader, guard));
@@ -98,6 +105,35 @@ final class VerifiedNetwork {
         guard.safeHook(Point.PUSH_DELIVERY, () -> hookPushDelivery(loader, guard));
         guard.safeHook(Point.SIFT_DEVICE, () -> hookSerializer(loader, guard, "j60.f", "j60.g"));
         guard.safeHook(Point.SIFT_APP, () -> hookSerializer(loader, guard, "j60.b", "j60.c"));
+    }
+
+    static boolean matchesSegmentWeb(String scheme, String method, String host,
+                                     int port, String userInfo, String path) {
+        return (port == -1 || port == 443) && userInfo == null
+                && "SEGMENT_REQUEST".equals(requestKind(scheme, method, host, path));
+    }
+
+    private static void hookSegmentWeb(ClassLoader loader, GuardEntry guard) {
+        XposedHelpers.findAndHookMethod("k68.bd", loader, "shouldInterceptRequest",
+                WebView.class, WebResourceRequest.class, new XC_MethodHook() {
+                    @Override protected void beforeHookedMethod(MethodHookParam param) {
+                        WebResourceRequest request = (WebResourceRequest) param.args[1];
+                        if (request == null) return;
+                        Uri url = request.getUrl();
+                        if (url == null || !matchesSegmentWeb(url.getScheme(), request.getMethod(),
+                                url.getHost(), url.getPort(), url.getEncodedUserInfo(), url.getEncodedPath())) {
+                            return;
+                        }
+                        String kind = "SEGMENT_WEB_REQUEST";
+                        if (guard.enabled(GuardSettings.SEGMENT)) {
+                            param.setResult(new WebResourceResponse("text/plain", "UTF-8", 403,
+                                    "Forbidden", Collections.emptyMap(), new ByteArrayInputStream(new byte[0])));
+                            guard.block(kind);
+                        } else {
+                            guard.observe(kind);
+                        }
+                    }
+                });
     }
 
     private static final class DatadogBatch {

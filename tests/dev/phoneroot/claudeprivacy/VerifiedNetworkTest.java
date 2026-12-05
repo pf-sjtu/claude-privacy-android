@@ -32,6 +32,17 @@ public final class VerifiedNetworkTest {
                 "/v1/projects/example/installations") == null);
         check(VerifiedNetwork.requestKind("https", "POST", "a.claude.ai", "/v1/b") != null);
         check(VerifiedNetwork.requestKind("https", "POST", "a-cdn.claude.ai", "/v1/b") == null);
+        check(VerifiedNetwork.matchesSegmentWeb("https", "POST", "a.claude.ai", -1, null, "/v1/b"));
+        check(VerifiedNetwork.matchesSegmentWeb("https", "POST", "A-API.ANTHROPIC.COM", 443, null, "/v1/b"));
+        check(!VerifiedNetwork.matchesSegmentWeb("https", "POST", "a.claude.ai", 8443, null, "/v1/b"));
+        check(!VerifiedNetwork.matchesSegmentWeb("https", "POST", "a.claude.ai", -1, "", "/v1/b"));
+        check(!VerifiedNetwork.matchesSegmentWeb("https", "GET", "a.claude.ai", -1, null, "/v1/b"));
+        check(!VerifiedNetwork.matchesSegmentWeb("https", "OPTIONS", "a.claude.ai", -1, null, "/v1/b"));
+        check(!VerifiedNetwork.matchesSegmentWeb("http", "POST", "a.claude.ai", -1, null, "/v1/b"));
+        check(!VerifiedNetwork.matchesSegmentWeb("https", "POST", "a-cdn.claude.ai", -1, null, "/v1/b"));
+        check(!VerifiedNetwork.matchesSegmentWeb("https", "POST", "a.claude.ai.example", -1, null, "/v1/b"));
+        check(!VerifiedNetwork.matchesSegmentWeb("https", "POST", "a.claude.ai", -1, null, "/v1/%62"));
+        check(!VerifiedNetwork.matchesSegmentWeb("https", "POST", "a.claude.ai", -1, null, "/v1/b/other"));
         String channel = "/api/organizations/00000000-0000-4000-8000-000000000001/notification/channels";
         check("PUSH_BINDING_REQUEST".equals(VerifiedNetwork.requestKind("https", "POST", "claude.ai", channel)));
         check(GuardSettings.PUSH_BINDING.equals(VerifiedNetwork.requestRule("PUSH_BINDING_REQUEST")));

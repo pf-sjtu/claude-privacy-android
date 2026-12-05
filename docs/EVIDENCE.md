@@ -30,6 +30,8 @@ Android ID、SIM/运营商、本地网络接口和系统应用列表观察点只
 - Sift 单条事件也会为本地去重而序列化。只有外层上传批次序列化成功，模块才生成「上传批次序列化」事件。期间只保留固定字段类别与应用列表是否非空。该事件仍不证明 HTTP 已发出或服务端已接收。
 - Firebase 安装注册和安装凭据刷新按已知 URL 形状观察；Firebase Messaging SDK 取令牌与网络访问分别记录。SDK 调用可能使用已有缓存。推送主题路径属于主题管理，不能推定新的推送令牌已经绑定。两个精确主机规则共享的旧设置会成为各自的默认值，系统推送长连接不在作用域内。
 - Segment 的两个已识别入口共用同一条批量路径规则。备用域名仅匹配 HTTPS POST 的精确路径，配置 CDN 和其他路径保留。
+- 1.9.19 增加 Claude 沙箱内嵌网页的请求观察点。匹配 HTTPS POST、已知统计主机、默认 HTTPS 端口和原始路径 `/v1/b`，开启保护时由模块返回本机 403。事件类型记录请求尝试或本机拒绝，不读取请求正文、查询参数或响应。该回调只覆盖送到该 WebViewClient 的请求，无法检查重定向后的目标或其他网络入口。[Android WebViewClient](https://developer.android.com/reference/android/webkit/WebViewClient#shouldInterceptRequest(android.webkit.WebView,%20android.webkit.WebResourceRequest))
+- ZTE Android 11 真机冷启动确认 30 个观察点均已注入，包含内嵌网页入口。普通聊天返回完整回答，Datadog 和 Claude 自身使用统计继续在本机拒绝。该轮没有匹配 Segment 请求，网页规则正反例来自主机测试。
 
 ## 1.9.4 权限与序列化证据
 
