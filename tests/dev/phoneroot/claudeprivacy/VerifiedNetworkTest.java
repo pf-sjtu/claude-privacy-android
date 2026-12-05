@@ -32,6 +32,14 @@ public final class VerifiedNetworkTest {
                 "/v1/projects/example/installations") == null);
         check(VerifiedNetwork.requestKind("https", "POST", "a.claude.ai", "/v1/b") != null);
         check(VerifiedNetwork.requestKind("https", "POST", "a-cdn.claude.ai", "/v1/b") == null);
+        for (String host : new String[]{"browser-intake-us5-datadoghq.com", "o1158394.ingest.us.sentry.io",
+                "a-api.anthropic.com", "firebaseinstallations.googleapis.com", "fcmregistrations.googleapis.com"}) {
+            check(GuardSettings.isPublishedNetworkKey(VerifiedNetwork.hostRule(host)));
+        }
+        check(GuardSettings.isPublishedNetworkKey(GuardSettings.FIRST_PARTY));
+        check(GuardSettings.defaultEnabled(GuardSettings.FIRST_PARTY));
+        check(!GuardSettings.defaultEnabled(GuardSettings.FIREBASE_INSTALL));
+        check(!GuardSettings.defaultEnabled(GuardSettings.FIREBASE_PUSH));
         System.out.println("Exact request boundaries and retained risk verification passed.");
     }
 

@@ -17,6 +17,9 @@ final class GuardSettings {
     static final String FIREBASE = "firebase_registrations";
     static final String FIREBASE_INSTALL = "firebase_install";
     static final String FIREBASE_PUSH = "firebase_push";
+    private static final String[] NETWORK_KEYS = {
+        DATADOG, SENTRY, SEGMENT, FIRST_PARTY, FIREBASE_INSTALL, FIREBASE_PUSH
+    };
     static final String CHECK_ONLY = "check_only";
     static final String REJECT_CAPTURE = "reject_capture";
 
@@ -27,7 +30,15 @@ final class GuardSettings {
         if (FIREBASE_INSTALL.equals(key) || FIREBASE_PUSH.equals(key)) {
             return prefs.getBoolean(key, prefs.getBoolean(FIREBASE, false));
         }
-        return prefs.getBoolean(key, !FIREBASE.equals(key));
+        return prefs.getBoolean(key, defaultEnabled(key));
+    }
+
+    static boolean defaultEnabled(String key) {
+        return !FIREBASE.equals(key) && !FIREBASE_INSTALL.equals(key) && !FIREBASE_PUSH.equals(key);
+    }
+
+    static boolean isPublishedNetworkKey(String key) {
+        return java.util.Arrays.asList(NETWORK_KEYS).contains(key);
     }
 
     static boolean set(Context context, String key, boolean value) {
@@ -36,7 +47,7 @@ final class GuardSettings {
 
     static Bundle config(Context context) {
         Bundle config = new Bundle();
-        config.putBoolean(DATADOG, get(context, DATADOG));
+        for (String key : NETWORK_KEYS) config.putBoolean(key, get(context, key));
         return config;
     }
 

@@ -325,12 +325,12 @@ public final class GuardEntry implements IXposedHookLoadPackage {
             try {
                 Bundle config = context.getContentResolver().call(
                         GuardProvider.URI, "configuration", null, null);
-                if (config != null) return config.getBoolean(key, GuardSettings.DATADOG.equals(key));
+                if (config != null) return config.getBoolean(key, GuardSettings.defaultEnabled(key));
             } catch (RuntimeException unavailable) {
-                // Preserve the established Datadog denial during companion updates.
+                // Fall back to the documented defaults during companion updates.
             }
         }
-        return GuardSettings.DATADOG.equals(key);
+        return GuardSettings.defaultEnabled(key);
     }
 
     private void rejectConnection(String rule, String method) {
