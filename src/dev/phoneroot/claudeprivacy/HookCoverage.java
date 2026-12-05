@@ -55,7 +55,8 @@ final class HookCoverage {
         STARTUP_LANGUAGE("启动与会话请求的语言偏好", true),
         BROWSER_LANGUAGE("帮助页交接的语言偏好", true),
         DEVICE_STATUS("设备状态工具的结果", true),
-        DEVICE_APP_SETTINGS("应用设置工具的结果", true);
+        DEVICE_APP_SETTINGS("应用设置工具的结果", true),
+        DEVICE_USAGE_RESULT("应用用量工具的结果", true);
 
         final String label;
         final boolean versionSpecific;

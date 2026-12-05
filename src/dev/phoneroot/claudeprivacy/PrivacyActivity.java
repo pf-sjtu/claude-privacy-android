@@ -366,6 +366,14 @@ public final class PrivacyActivity extends Activity {
                         GuardSettings.get(this, group.key), value -> changeSetting(group.key, group.event, value));
             }
             body.addView(appSettings);
+            section("Claude 的应用用量工具", "可分别隐藏汇总和逐应用详情。隐藏应用名单时，逐应用明细也会隐藏。");
+            LinearLayout appUsage = card();
+            for (DeviceToolResults.Group group : DeviceToolResults.Group.values()) {
+                if (!group.key.startsWith("device_usage_")) continue;
+                addToggle(appUsage, "隐藏" + group.label, "从应用用量工具的结果中隐藏此类信息。",
+                        GuardSettings.get(this, group.key), value -> changeSetting(group.key, group.event, value));
+            }
+            body.addView(appUsage);
             addTimeZoneControl();
         }
         LinearLayout systemControls = card();

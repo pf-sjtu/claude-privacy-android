@@ -31,6 +31,14 @@ final class GuardSettings {
     static final String DEVICE_SETTINGS_DATA = "device_settings_data";
     static final String DEVICE_SETTINGS_NOTIFICATIONS = "device_settings_notifications";
     static final String DEVICE_SETTINGS_PERMISSIONS = "device_settings_permissions";
+    static final String DEVICE_USAGE_APPS = "device_usage_apps";
+    static final String DEVICE_USAGE_ACTIVITY = "device_usage_activity";
+    static final String DEVICE_USAGE_TRAFFIC = "device_usage_traffic";
+    static final String DEVICE_USAGE_STORAGE = "device_usage_storage";
+    static final String DEVICE_USAGE_NOTIFICATIONS = "device_usage_notifications";
+    static final String DEVICE_USAGE_OVERNIGHT = "device_usage_overnight";
+    static final String DEVICE_USAGE_POWER = "device_usage_power";
+    static final String DEVICE_USAGE_ACCESS = "device_usage_access";
     static final String USER_TIME_ZONE = "user_time_zone";
     static final String CALENDAR_TIME_ZONE = "calendar_time_zone";
     static final String WEB_TIME_ZONE = "web_time_zone";
@@ -45,7 +53,9 @@ final class GuardSettings {
         DEVICE_STATUS_BATTERY, DEVICE_STATUS_DEVICE, DEVICE_STATUS_MEMORY,
         DEVICE_STATUS_STORAGE, DEVICE_STATUS_THERMAL,
         DEVICE_SETTINGS_APPS, DEVICE_SETTINGS_POWER, DEVICE_SETTINGS_DATA,
-        DEVICE_SETTINGS_NOTIFICATIONS, DEVICE_SETTINGS_PERMISSIONS
+        DEVICE_SETTINGS_NOTIFICATIONS, DEVICE_SETTINGS_PERMISSIONS,
+        DEVICE_USAGE_APPS, DEVICE_USAGE_ACTIVITY, DEVICE_USAGE_TRAFFIC, DEVICE_USAGE_STORAGE,
+        DEVICE_USAGE_NOTIFICATIONS, DEVICE_USAGE_OVERNIGHT, DEVICE_USAGE_POWER, DEVICE_USAGE_ACCESS
     };
     static final String CHECK_ONLY = "check_only";
     static final String REJECT_CAPTURE = "reject_capture";

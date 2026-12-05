@@ -53,6 +53,14 @@ public final class PrivacyLog implements AutoCloseable {
         DEVICE_SETTINGS_DATA("应用设置工具 · 省流量设置", "工具结果"),
         DEVICE_SETTINGS_NOTIFICATIONS("应用设置工具 · 应用通知与勿扰状态", "工具结果"),
         DEVICE_SETTINGS_PERMISSIONS("应用设置工具 · 应用权限详情", "工具结果"),
+        DEVICE_USAGE_APPS("应用用量工具 · 应用名单和安装记录", "工具结果"),
+        DEVICE_USAGE_ACTIVITY("应用用量工具 · 应用使用时长与历史", "工具结果"),
+        DEVICE_USAGE_TRAFFIC("应用用量工具 · 流量统计", "工具结果"),
+        DEVICE_USAGE_STORAGE("应用用量工具 · 应用与媒体占用空间", "工具结果"),
+        DEVICE_USAGE_NOTIFICATIONS("应用用量工具 · 通知统计", "工具结果"),
+        DEVICE_USAGE_OVERNIGHT("应用用量工具 · 夜间活动", "工具结果"),
+        DEVICE_USAGE_POWER("应用用量工具 · 应用电池优化状态", "工具结果"),
+        DEVICE_USAGE_ACCESS("应用用量工具 · 使用情况访问授权状态", "工具结果"),
         USER_TIME_ZONE_SETTING("调整 Claude 用户时间时区", "本机设置"),
         USER_TIME_ZONE_APPLIED("用户时间工具已使用所选时区", "工具结果"),
         USER_TIME_ZONE_PHONE("用户时间工具使用手机时区", "工具结果"),
@@ -377,6 +385,10 @@ public final class PrivacyLog implements AutoCloseable {
         }
         if (kind.name().startsWith("DEVICE_SETTINGS_")) {
             if (result == Outcome.BLOCKED) return "应用设置工具编码时已隐藏此类信息。";
+            if (result == Outcome.OBSERVED) return "此类信息已交给工具结果编码器，尚未验证是否发出。";
+        }
+        if (kind.name().startsWith("DEVICE_USAGE_")) {
+            if (result == Outcome.BLOCKED) return "应用用量工具编码时已隐藏此类信息。";
             if (result == Outcome.OBSERVED) return "此类信息已交给工具结果编码器，尚未验证是否发出。";
         }
         if (kind == Kind.DEVICE_APP_SEARCH || kind == Kind.DEVICE_APP_USAGE) {
