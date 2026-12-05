@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.net.URL;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -87,12 +88,27 @@ final class SentryEvidence {
                                 case "io.sentry.protocol.bb": present(fields, event, "FB", "SE_OPERATION"); break;
                                 default: break;
                             }
+                            deviceCategories(event, fields);
                             ITEMS.record(((List<?>) items).get(0), fields);
                         } catch (RuntimeException | LinkageError unsupported) {
                             guard.observe("COVERAGE");
                         }
                     }
                 });
+    }
+
+    private static void deviceCategories(Object event, Set<String> fields) {
+        Object contexts = get(get(event, "Z"), "X");
+        if (!(contexts instanceof Map)) return;
+        Object device = ((Map<?, ?>) contexts).get("device");
+        if (device == null || !"io.sentry.protocol.k".equals(device.getClass().getName())) return;
+        present(fields, device, "F2", "SE_BATTERY_LEVEL");
+        present(fields, device, "F3", "SE_CHARGING");
+        present(fields, device, "FS", "SE_BATTERY_TEMPERATURE");
+        present(fields, device, "FM", "SE_BOOT_TIME");
+        present(fields, device, "F8", "SE_FREE_MEMORY");
+        present(fields, device, "FD", "SE_FREE_STORAGE");
+        present(fields, device, "FG", "SE_FREE_STORAGE");
     }
 
     private static Set<String> envelopeCategories(Object envelope) {
