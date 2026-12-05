@@ -1,0 +1,464 @@
+package dev.phoneroot.claudeprivacy;
+
+import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.ClipDescription;
+import android.content.ContentResolver;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Bundle;
+import android.view.Gravity;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.TextView;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.Locale;
+import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+public final class PrivatePickerActivity extends Activity {
+    private static final int PICK_SOURCE = 60;
+    private static final int LIMIT = 8;
+    private static final long DOCUMENT_LIMIT = 500L * 1024 * 1024;
+    private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private boolean checking;
+    private boolean importing;
+    private volatile boolean cancelled;
+
+    @Override public void onCreate(Bundle state) {
+        super.onCreate(state);
+        setResult(RESULT_CANCELED);
+        String action = getIntent().getAction();
+        importing = Intent.ACTION_SEND.equals(action) || Intent.ACTION_SEND_MULTIPLE.equals(action);
+        if (importing) {
+            showImport();
+            return;
+        }
+        String caller = getCallingPackage();
+        checking = GuardSettings.OWN.equals(caller)
+                && getIntent().getBooleanExtra(GuardSettings.CHECK_ONLY, false);
+        if (!GuardSettings.APP.equals(caller) && !checking) {
+            finish();
+            return;
+        }
+        if (getIntent().getBooleanExtra(GuardSettings.REJECT_CAPTURE, false)) {
+            record(PrivacyLog.Kind.MEDIA_ACCESS, PrivacyLog.Outcome.BLOCKED);
+            render("请选择现有媒体", "相机直拍无法经过此净化流程。请拍好后从文件选择器添加。", false);
+            return;
+        }
+        ArrayList<Uri> prepared = checking ? new ArrayList<>() : PreparedAttachments.read(this);
+        if (matchesRequest(prepared)) {
+            render("已准备 " + prepared.size() + " 个附件", "将本机处理后的副本加入当前对话。",
+                    false, "添加已准备附件", () -> addPrepared(prepared), "选择其他文件", this::pick);
+            return;
+        }
+        render("保护附件", "照片与视频先在本机生成干净副本，随后才交给 Claude。", false,
+                "打开文件选择器", this::pick, null, null);
+        if (state == null) {
+            pick();
+        } else if (state.getBoolean("working")) {
+            render("请重新选择", "应用恢复时未保留处理中的文件。原文件保持原样。", false);
+        }
+    }
+
+    private boolean working;
+
+    private void showImport() {
+        ArrayList<Uri> attachments = collect(getIntent(), true);
+        if (attachments.isEmpty()) {
+            render("没有可读取的附件", "请从文件或相册分享 1 到 8 个文件。", false);
+            return;
+        }
+        render("准备 " + attachments.size() + " 个附件",
+                "照片和视频将移除元数据。处理后的附件暂存在本机，可从 Claude 的「文件」入口添加。",
+                false, "处理并暂存", () -> begin(attachments), null, null);
+    }
+
+    private boolean matchesRequest(ArrayList<Uri> attachments) {
+        boolean multiple = getIntent().getBooleanExtra(Intent.EXTRA_ALLOW_MULTIPLE, false);
+        if (attachments.isEmpty() || (!multiple && attachments.size() > 1)) return false;
+        String accepted = getIntent().getType();
+        String[] alternatives = getIntent().getStringArrayExtra(Intent.EXTRA_MIME_TYPES);
+        for (Uri uri : attachments) {
+            String type = getContentResolver().getType(uri);
+            if (type == null || !GuardSettings.get(this, attachmentSwitch(type))) return false;
+            if (accepted != null && !ClipDescription.compareMimeTypes(type, accepted)) return false;
+            if (alternatives != null && alternatives.length > 0) {
+                boolean match = false;
+                for (String alternative : alternatives) {
+                    if (alternative != null && ClipDescription.compareMimeTypes(type, alternative)) match = true;
+                }
+                if (!match) return false;
+            }
+        }
+        return true;
+    }
+
+    private static String attachmentSwitch(String mime) {
+        if (mime.startsWith("image/")) return GuardSettings.PHOTO;
+        if (mime.startsWith("video/")) return GuardSettings.VIDEO;
+        return GuardSettings.DOCUMENT;
+    }
+
+    private void addPrepared(ArrayList<Uri> prepared) {
+        if (matchesRequest(prepared) && PreparedAttachments.claim(this, prepared)) {
+            deliver(prepared);
+            return;
+        }
+        render("暂存附件已更新或不可用", "你可以重新选择文件。", false,
+                "打开文件选择器", this::pick, null, null);
+    }
+
+    @Override protected void onSaveInstanceState(Bundle state) {
+        state.putBoolean("working", working);
+        super.onSaveInstanceState(state);
+    }
+
+    private void pick() {
+        Intent request = new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        String type = getIntent().getType();
+        request.setType(type == null ? "*/*" : type);
+        String[] mimes = getIntent().getStringArrayExtra(Intent.EXTRA_MIME_TYPES);
+        if (mimes != null) request.putExtra(Intent.EXTRA_MIME_TYPES, mimes);
+        request.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,
+                getIntent().getBooleanExtra(Intent.EXTRA_ALLOW_MULTIPLE, false));
+        try {
+            startActivityForResult(request, PICK_SOURCE);
+        } catch (ActivityNotFoundException missing) {
+            render("无法选择文件", "Android 文件选择器不可用。", false);
+        }
+    }
+
+    @Override protected void onActivityResult(int requestCode, int result, Intent data) {
+        super.onActivityResult(requestCode, result, data);
+        if (requestCode != PICK_SOURCE) return;
+        if (result != RESULT_OK || data == null) {
+            finish();
+            return;
+        }
+        ArrayList<Uri> sources = collect(data, false);
+        if (sources.isEmpty()) {
+            render("无法处理这批附件", "请一次选择 1 到 8 个文件。", false);
+            return;
+        }
+        begin(sources);
+    }
+
+    private static ArrayList<Uri> collect(Intent intent, boolean share) {
+        Set<Uri> files = new LinkedHashSet<>();
+        try {
+            if (intent.getData() != null) files.add(intent.getData());
+            ClipData clip = intent.getClipData();
+            if (clip != null) {
+                if (clip.getItemCount() > LIMIT) return new ArrayList<>();
+                for (int i = 0; i < clip.getItemCount(); i++) files.add(clip.getItemAt(i).getUri());
+            }
+            if (share && intent.hasExtra(Intent.EXTRA_STREAM)) {
+                if (Intent.ACTION_SEND_MULTIPLE.equals(intent.getAction())) {
+                    ArrayList<Uri> streams = intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
+                    if (streams == null || streams.size() > LIMIT) return new ArrayList<>();
+                    files.addAll(streams);
+                } else {
+                    files.add((Uri) intent.getParcelableExtra(Intent.EXTRA_STREAM));
+                }
+            }
+            if (files.size() > LIMIT) return new ArrayList<>();
+            for (Uri file : files) {
+                if (file == null || !ContentResolver.SCHEME_CONTENT.equals(file.getScheme())) {
+                    return new ArrayList<>();
+                }
+            }
+            return new ArrayList<>(files);
+        } catch (RuntimeException malformed) {
+            return new ArrayList<>();
+        }
+    }
+
+    private void begin(ArrayList<Uri> sources) {
+        working = true;
+        render("正在本机处理", "视频可能需要更长时间。原文件保持原样。", true);
+        worker.execute(() -> process(sources));
+    }
+
+    private void process(ArrayList<Uri> sources) {
+        File job = null;
+        ArrayList<Uri> clean = new ArrayList<>();
+        try {
+            job = AttachmentProvider.newJob(this);
+            int index = 0;
+            for (Uri source : sources) {
+                if (cancelled) throw new IOException("已取消");
+                clean.add(AttachmentProvider.forFile(processOne(source, job, ++index)));
+            }
+            File completedJob = job;
+            runOnUiThread(() -> {
+                if (cancelled || isFinishing()) {
+                    AttachmentProvider.eraseJob(completedJob);
+                    return;
+                }
+                if (importing) {
+                    try {
+                        PreparedAttachments.stage(this, clean);
+                        render("已暂存 " + clean.size() + " 个附件",
+                                "回到 Claude，打开「文件」，选择「添加已准备附件」。", false);
+                    } catch (IOException failure) {
+                        AttachmentProvider.eraseJob(completedJob);
+                        render("未能暂存附件", "请重新分享文件再试一次。", false);
+                    }
+                } else {
+                    deliver(clean);
+                }
+            });
+        } catch (IOException | RuntimeException failure) {
+            AttachmentProvider.eraseJob(job);
+            runOnUiThread(() -> {
+                if (!cancelled && !isFinishing()) {
+                    working = false;
+                    render("附件未交付", "文件类型不受支持、权限已关闭，或系统无法完成净化。没有原文件交给 Claude。", false);
+                }
+            });
+        }
+    }
+
+    private File processOne(Uri source, File job, int index) throws IOException {
+        ContentResolver resolver = getContentResolver();
+        if (!ContentResolver.SCHEME_CONTENT.equals(source.getScheme())) {
+            throw new IOException("Content URI required");
+        }
+        String mime = resolver.getType(source);
+        mime = mime == null ? "" : mime.toLowerCase(Locale.ROOT);
+        try (InputStream input = resolver.openInputStream(source)) {
+            if (input == null) throw new IOException("Unreadable file");
+            return processOpened(source, job, index, mime, input);
+        }
+    }
+
+    private File processOpened(Uri source, File job, int index, String mime, InputStream input)
+            throws IOException {
+        byte[] head = readHead(input);
+        PrivacyLog.Kind kind = mediaKind(mime, head);
+        String name;
+        File generated;
+        try {
+            switch (kind) {
+                case PHOTO:
+                    enforce(GuardSettings.PHOTO);
+                    MediaSanitizer.Result photo = MediaSanitizer.sanitize(this, source, mime, job);
+                    generated = photo.file;
+                    name = "Photo-" + index + ("image/png".equals(photo.mimeType) ? ".png" : ".jpg");
+                    break;
+                case VIDEO:
+                    enforce(GuardSettings.VIDEO);
+                    generated = VideoSanitizer.sanitize(this, source, job);
+                    name = "Video-" + index + ".mp4";
+                    break;
+                default:
+                    enforce(GuardSettings.DOCUMENT);
+                    name = "Document-" + index + documentSuffix(mime, head);
+                    generated = new File(job, name);
+                    copyDocument(input, head, generated);
+                    verifyDocument(generated);
+                    record(PrivacyLog.Kind.DOCUMENT, PrivacyLog.Outcome.OBSERVED);
+                    break;
+            }
+            File output = new File(job, name);
+            if (!generated.equals(output) && !generated.renameTo(output)) {
+                throw new IOException("Could not finalize safe file");
+            }
+            if (output.length() == 0) throw new IOException("Empty file");
+            record(kind, PrivacyLog.Outcome.SUCCEEDED);
+            return output;
+        } catch (SecurityException blocked) {
+            record(kind, PrivacyLog.Outcome.BLOCKED);
+            throw blocked;
+        } catch (RuntimeException | IOException failure) {
+            record(kind, PrivacyLog.Outcome.FAILED);
+            throw failure;
+        }
+    }
+
+    private void enforce(String setting) {
+        if (!GuardSettings.get(this, setting)) throw new SecurityException("Attachment type disabled");
+    }
+
+    private static byte[] readHead(InputStream input) throws IOException {
+        byte[] bytes = new byte[64];
+        int end = 0;
+        while (end < bytes.length) {
+            int count = input.read(bytes, end, bytes.length - end);
+            if (count <= 0) break;
+            end += count;
+        }
+        return java.util.Arrays.copyOf(bytes, end);
+    }
+
+    private static PrivacyLog.Kind mediaKind(String mime, byte[] head) throws IOException {
+        if (head.length < 3) throw new IOException("Empty attachment");
+        String ascii = new String(head, StandardCharsets.ISO_8859_1);
+        boolean imageMagic = (head[0] & 255) == 255 && (head[1] & 255) == 216
+                || ascii.startsWith("\u0089PNG") || ascii.startsWith("GIF87a") || ascii.startsWith("GIF89a")
+                || (ascii.startsWith("RIFF") && ascii.length() >= 12 && ascii.substring(8, 12).equals("WEBP"));
+        if (imageMagic) return PrivacyLog.Kind.PHOTO;
+        if (ascii.length() >= 12 && ascii.substring(4, 8).equals("ftyp")) {
+            String brand = ascii.substring(8, 12);
+            return brand.matches("heic|heix|hevc|hevx|mif1|msf1|avif|avis")
+                    ? PrivacyLog.Kind.PHOTO : PrivacyLog.Kind.VIDEO;
+        }
+        if (mime.startsWith("image/")) return PrivacyLog.Kind.PHOTO;
+        if (mime.startsWith("video/") || ascii.startsWith("\u001a\u0045\u00df\u00a3")) {
+            return PrivacyLog.Kind.VIDEO;
+        }
+        return PrivacyLog.Kind.MEDIA_ACCESS;
+    }
+
+    private static String documentSuffix(String mime, byte[] head) throws IOException {
+        String prefix = new String(head, StandardCharsets.ISO_8859_1);
+        if (prefix.startsWith("%PDF-")) return ".pdf";
+        if (mime.equals("application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+                && prefix.startsWith("PK\u0003\u0004")) return ".docx";
+        switch (mime) {
+            case "text/plain": return checkedText(head, ".txt");
+            case "text/csv": return checkedText(head, ".csv");
+            case "application/json": return checkedText(head, ".json");
+            case "text/html": return checkedText(head, ".html");
+            default: throw new IOException("Unrecognized file type");
+        }
+    }
+
+    private static String checkedText(byte[] head, String suffix) throws IOException {
+        for (byte b : head) {
+            int v = b & 255;
+            if (v == 0 || (v < 32 && v != 9 && v != 10 && v != 13)) {
+                throw new IOException("Unrecognized text file");
+            }
+        }
+        return suffix;
+    }
+
+    private void copyDocument(InputStream input, byte[] head, File output) throws IOException {
+        try (FileOutputStream stream = new FileOutputStream(output)) {
+            stream.write(head);
+            byte[] buffer = new byte[64 * 1024];
+            long bytes = head.length;
+            int count;
+            while ((count = input.read(buffer)) >= 0) {
+                if (cancelled || (bytes += count) > DOCUMENT_LIMIT) {
+                    throw new IOException("File too large or cancelled");
+                }
+                stream.write(buffer, 0, count);
+            }
+        }
+    }
+
+    private static void verifyDocument(File document) throws IOException {
+        String name = document.getName();
+        if (name.endsWith(".pdf")) {
+            try (java.io.RandomAccessFile input = new java.io.RandomAccessFile(document, "r")) {
+                byte[] tail = new byte[(int) Math.min(input.length(), 4096)];
+                input.seek(input.length() - tail.length);
+                input.readFully(tail);
+                if (!new String(tail, StandardCharsets.ISO_8859_1).contains("%%EOF")) {
+                    throw new IOException("Incomplete PDF");
+                }
+            }
+        } else if (name.endsWith(".docx")) {
+            try (java.util.zip.ZipFile archive = new java.util.zip.ZipFile(document)) {
+                if (archive.getEntry("[Content_Types].xml") == null
+                        || archive.getEntry("word/document.xml") == null) {
+                    throw new IOException("Unrecognized Word document");
+                }
+            }
+        } else {
+            try (java.io.Reader reader = new java.io.InputStreamReader(
+                    new java.io.FileInputStream(document), StandardCharsets.UTF_8.newDecoder())) {
+                char[] buffer = new char[8192];
+                int read;
+                while ((read = reader.read(buffer)) != -1) {
+                    for (int i = 0; i < read; i++) {
+                        char c = buffer[i];
+                        if (c < 32 && c != '\n' && c != '\r' && c != '\t') {
+                            throw new IOException("Unrecognized text file");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private void deliver(ArrayList<Uri> uris) {
+        Uri first = uris.get(0);
+        Intent result = new Intent().addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        if (uris.size() == 1) {
+            result.setData(first);
+        } else {
+            java.util.LinkedHashSet<String> types = new java.util.LinkedHashSet<>();
+            for (Uri uri : uris) types.add(getContentResolver().getType(uri));
+            ClipData clip = new ClipData("受保护的附件", types.toArray(new String[0]),
+                    new ClipData.Item(first));
+            for (int i = 1; i < uris.size(); i++) clip.addItem(new ClipData.Item(uris.get(i)));
+            result.setClipData(clip);
+        }
+        setResult(RESULT_OK, result);
+        finish();
+    }
+
+    private void record(PrivacyLog.Kind kind, PrivacyLog.Outcome outcome) {
+        PrivacyLog log = new PrivacyLog(this);
+        try { log.add(kind, outcome); } finally { log.close(); }
+    }
+
+    private void render(String title, String message, boolean active) {
+        render(title, message, active, null, null, null, null);
+    }
+
+    private void render(String title, String message, boolean active, String first, Runnable firstAction,
+                        String second, Runnable secondAction) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER_HORIZONTAL | Gravity.CENTER_VERTICAL);
+        int padding = Math.round(28 * getResources().getDisplayMetrics().density);
+        box.setPadding(padding, padding, padding, padding);
+        TextView heading = new TextView(this);
+        heading.setText(title);
+        heading.setTextSize(24);
+        box.addView(heading);
+        TextView detail = new TextView(this);
+        detail.setText(message);
+        detail.setTextSize(16);
+        detail.setGravity(Gravity.CENTER);
+        box.addView(detail);
+        if (active) box.addView(new ProgressBar(this));
+        if (firstAction != null) addAction(box, first, firstAction);
+        if (secondAction != null) addAction(box, second, secondAction);
+        Button cancel = new Button(this);
+        cancel.setText(active ? "取消处理" : "返回");
+        cancel.setOnClickListener(view -> { cancelled = true; finish(); });
+        box.addView(cancel);
+        setContentView(box);
+    }
+
+    private void addAction(LinearLayout box, String label, Runnable action) {
+        Button button = new Button(this);
+        button.setText(label);
+        button.setOnClickListener(view -> action.run());
+        box.addView(button);
+    }
+
+    @Override protected void onDestroy() {
+        cancelled = true;
+        worker.shutdownNow();
+        super.onDestroy();
+    }
+}

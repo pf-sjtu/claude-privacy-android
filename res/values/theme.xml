@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="PrivacyTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:statusBarColor">#EDF4F1</item>
+        <item name="android:navigationBarColor">#EDF4F1</item>
+        <item name="android:windowBackground">@drawable/window_surface</item>
+        <item name="android:colorAccent">#146C59</item>
+        <item name="android:fontFamily">sans</item>
+    </style>
+    <string-array name="claude_scope">
+        <item>com.anthropic.claude</item>
+    </string-array>
+</resources>

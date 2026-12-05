@@ -1,0 +1,373 @@
+package dev.phoneroot.claudeprivacy;
+
+import android.content.ContentValues;
+import android.content.Context;
+import android.database.Cursor;
+import android.database.sqlite.SQLiteDatabase;
+import android.database.sqlite.SQLiteOpenHelper;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
+
+/** Private local records. No call accepts free-form event text or arguments. */
+public final class PrivacyLog implements AutoCloseable {
+    private static final String EVENTS = "privacy_events";
+    private static final String SETTINGS = "privacy_log_settings";
+    private static final long DAY_MILLIS = 86_400_000L;
+    private static final int DEFAULT_DAYS = 30;
+    private static final int MAX_RESULTS = 300;
+
+    public enum Kind {
+        PERMISSION("权限", "Android"),
+        LOCATION("定位", "Android"),
+        CALENDAR("日历", "Android"),
+        MICROPHONE("麦克风", "Android"),
+        NOTIFICATION("通知", "Android"),
+        MEDIA_ACCESS("媒体访问", "Android"),
+        HEALTH("健康", "Android"),
+        PHOTO("照片净化", "文件交接"),
+        VIDEO("视频净化", "文件交接"),
+        DIAGNOSTIC("诊断连接", "Claude 进程"),
+        MODULE("模块", "Claude 进程"),
+        UPDATE("Claude 版本变化", "版本检查"),
+        COVERAGE("观察点不可用", "Claude 进程"),
+        ANDROID_ID("Android ID", "Android API"),
+        NETWORK_INTERFACE("本地接口地址", "Android API"),
+        SIM("SIM 国家与运营商", "Android API"),
+        APP_LIST("应用列表查询", "Android API"),
+        SIFT("Sift 风控", "TLS 尝试"),
+        SEGMENT("Segment 分析入口", "TLS 尝试"),
+        SENTRY("Sentry 诊断入口", "TLS 尝试"),
+        FIREBASE("Firebase 安装与推送", "TLS 尝试"),
+        FIRST_PARTY("Claude 共享业务主机", "TLS 尝试"),
+        FIRST_PARTY_EVENT("第一方事件路由", "URL 构造"),
+        DOCUMENT("文档内部元数据", "文件交接");
+
+        private final String label;
+        private final String layer;
+
+        Kind(String label, String layer) {
+            this.label = label;
+            this.layer = layer;
+        }
+
+        public String label() {
+            return label;
+        }
+
+        public String layer() {
+            return layer;
+        }
+    }
+
+    public enum Outcome {
+        ALLOWED("已允许"),
+        BLOCKED("已拦截"),
+        SUCCEEDED("成功"),
+        FAILED("失败"),
+        UNAVAILABLE("不可用"),
+        ENABLED("已开启"),
+        DISABLED("已关闭"),
+        OBSERVED("已观察"),
+        CHANGED("已变化"),
+        FOREGROUND("进入前台"),
+        BACKGROUND("进入后台");
+
+        private final String label;
+
+        Outcome(String label) {
+            this.label = label;
+        }
+
+        public String label() {
+            return label;
+        }
+    }
+
+    public enum Status {
+        HANDLED("已处理", 1), INFO("运行记录", 0),
+        REVIEW("待核验", 2), RISK("需要关注", 3);
+        public final String label;
+        public final int level;
+        Status(String label, int level) { this.label = label; this.level = level; }
+    }
+
+    public static Status status(Kind kind, Outcome result) {
+        if (result == Outcome.BLOCKED || ((kind == Kind.PHOTO || kind == Kind.VIDEO)
+                && result == Outcome.SUCCEEDED)) return Status.HANDLED;
+        if (kind == Kind.COVERAGE || kind == Kind.DOCUMENT
+                || (result == Outcome.FAILED && (kind == Kind.PHOTO || kind == Kind.VIDEO
+                    || kind == Kind.MEDIA_ACCESS))) return Status.RISK;
+        if (result == Outcome.CHANGED || result == Outcome.OBSERVED) return Status.REVIEW;
+        return Status.INFO;
+    }
+
+    public static String evidence(Kind kind, Outcome result) {
+        if (kind == Kind.ANDROID_ID || kind == Kind.NETWORK_INTERFACE
+                || kind == Kind.SIM || kind == Kind.APP_LIST) return "观察到 API 调用；返回值、事件字段和传输未核验。";
+        if (kind == Kind.FIRST_PARTY_EVENT) return "观察到已知事件 URL 构造；负载与是否发送未核验。";
+        if (kind == Kind.FIRST_PARTY) return "共享业务主机的握手尝试；无法区分业务和遥测。";
+        if ("TLS 尝试".equals(kind.layer())) return "已知主机的握手尝试；发送状态和接收端内容未核验。";
+        if (kind == Kind.DOCUMENT) return "文档正文和内嵌元数据保留；未核验上传。";
+        if (kind == Kind.UPDATE) return "Claude 已更新，请复测观察点和防护入口。";
+        if (kind == Kind.COVERAGE) return "至少一个运行时观察点无法安装；该路径的覆盖待复测。";
+        if (kind == Kind.DIAGNOSTIC && result == Outcome.OBSERVED) return "指定诊断主机的握手尝试；本模块未在此处拒绝。";
+        if (kind == Kind.DIAGNOSTIC && result == Outcome.BLOCKED) return "指定诊断连接被本机规则拒绝。";
+        if ((kind == Kind.PHOTO || kind == Kind.VIDEO) && result == Outcome.SUCCEEDED) return "已生成净化副本；画面和声音中的信息仍保留。";
+        if (result == Outcome.FAILED && status(kind, result) == Status.RISK) return "处理未完成；该流程取消交付。";
+        return "";
+    }
+
+    public static final class Entry {
+        public final long timestampMillis;
+        public final Kind kind;
+        public final Outcome outcome;
+        public final long claudeVersion;
+
+        Entry(long timestampMillis, Kind kind, Outcome outcome, long claudeVersion) {
+            this.timestampMillis = timestampMillis;
+            this.kind = kind;
+            this.outcome = outcome;
+            this.claudeVersion = claudeVersion;
+        }
+    }
+
+    private final Store store;
+    private final Context context;
+
+    public PrivacyLog(Context context) {
+        this.context = context.getApplicationContext();
+        store = new Store(this.context);
+    }
+
+    public void add(Kind kind, Outcome outcome) {
+        Objects.requireNonNull(kind, "kind");
+        Objects.requireNonNull(outcome, "outcome");
+        long version = installedVersion(context);
+        long timestamp = System.currentTimeMillis();
+        SQLiteDatabase db = store.getWritableDatabase();
+        db.beginTransactionNonExclusive();
+        try {
+            prune(db, timestamp);
+            ContentValues row = new ContentValues(4);
+            row.put("timestamp_ms", timestamp);
+            row.put("kind", kind.name());
+            row.put("outcome", outcome.name());
+            row.put("claude_version", version);
+            db.insertOrThrow(EVENTS, null, row);
+            db.execSQL("DELETE FROM privacy_events WHERE _id IN (SELECT _id FROM privacy_events ORDER BY _id DESC LIMIT -1 OFFSET 10000)");
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+        PrivacyAlerts.maybePost(context, kind, outcome);
+    }
+
+    public static long installedVersion(Context context) {
+        try {
+            return context.getPackageManager().getPackageInfo(GuardSettings.APP, 0).versionCode;
+        } catch (android.content.pm.PackageManager.NameNotFoundException ignored) {
+            return 0;
+        }
+    }
+
+    /** The bounds are inclusive. Zero leaves that bound open, and null selects all kinds. */
+    public List<Entry> list(long startMillis, long endMillis, Kind kind, String query) {
+        return list(startMillis, endMillis, kind, null, query);
+    }
+
+    public List<Entry> list(long startMillis, long endMillis, Kind kind, Status status, String query) {
+        SQLiteDatabase db = store.getWritableDatabase();
+        db.beginTransactionNonExclusive();
+        try {
+            long cutoff = cutoff(System.currentTimeMillis(), readRetentionDays(db));
+            deleteBefore(db, cutoff);
+            List<Entry> entries = list(db, Math.max(startMillis, cutoff), endMillis, kind, status, query);
+            db.setTransactionSuccessful();
+            return entries;
+        } finally {
+            db.endTransaction();
+        }
+    }
+
+    private static List<Entry> list(SQLiteDatabase db, long oldest, long endMillis, Kind kind,
+                                    Status status, String query) {
+        if (endMillis != 0 && endMillis < oldest) {
+            return Collections.emptyList();
+        }
+
+        StringBuilder where = new StringBuilder("timestamp_ms >= ?");
+        List<String> args = new ArrayList<>();
+        args.add(Long.toString(oldest));
+        if (endMillis != 0) {
+            where.append(" AND timestamp_ms <= ?");
+            args.add(Long.toString(endMillis));
+        }
+        if (kind != null) {
+            where.append(" AND kind = ?");
+            args.add(kind.name());
+        }
+        if (!appendSearch(where, args, kind, status, query)) {
+            return Collections.emptyList();
+        }
+
+        List<Entry> entries = new ArrayList<>();
+        try (Cursor rows = db.query(EVENTS, new String[]{"timestamp_ms", "kind", "outcome", "claude_version"},
+                where.toString(), args.toArray(new String[0]), null, null,
+                "timestamp_ms DESC, _id DESC", Integer.toString(MAX_RESULTS))) {
+            while (rows.moveToNext()) {
+                entries.add(new Entry(rows.getLong(0), Kind.valueOf(rows.getString(1)),
+                        Outcome.valueOf(rows.getString(2)), rows.getLong(3)));
+            }
+        }
+        return entries;
+    }
+
+    public void clear() {
+        store.getWritableDatabase().delete(EVENTS, null, null);
+    }
+
+    public void setRetentionDays(int days) {
+        requireRetentionDays(days);
+        SQLiteDatabase db = store.getWritableDatabase();
+        db.beginTransactionNonExclusive();
+        try {
+            ContentValues setting = new ContentValues(1);
+            setting.put("retention_days", days);
+            db.update(SETTINGS, setting, "_id = 1", null);
+            prune(db, System.currentTimeMillis());
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+    }
+
+    public int getRetentionDays() {
+        return readRetentionDays(store.getReadableDatabase());
+    }
+
+    public int prune() {
+        SQLiteDatabase db = store.getWritableDatabase();
+        db.beginTransactionNonExclusive();
+        try {
+            int deleted = prune(db, System.currentTimeMillis());
+            db.setTransactionSuccessful();
+            return deleted;
+        } finally {
+            db.endTransaction();
+        }
+    }
+
+    @Override
+    public void close() {
+        store.close();
+    }
+
+    private static int readRetentionDays(SQLiteDatabase db) {
+        try (Cursor row = db.query(SETTINGS, new String[]{"retention_days"}, "_id = 1",
+                null, null, null, null)) {
+            if (!row.moveToFirst()) {
+                throw new IllegalStateException("Log retention setting is missing");
+            }
+            return row.getInt(0);
+        }
+    }
+
+    private static int prune(SQLiteDatabase db, long timestampMillis) {
+        return deleteBefore(db, cutoff(timestampMillis, readRetentionDays(db)));
+    }
+
+    private static int deleteBefore(SQLiteDatabase db, long oldest) {
+        return db.delete(EVENTS, "timestamp_ms < ?", new String[]{Long.toString(oldest)});
+    }
+
+    static long cutoff(long timestampMillis, int days) {
+        requireRetentionDays(days);
+        return timestampMillis - days * DAY_MILLIS;
+    }
+
+    private static void requireRetentionDays(int days) {
+        if (days < 1 || days > 90) {
+            throw new IllegalArgumentException("Log retention must be between 1 and 90 days");
+        }
+    }
+
+    private static boolean appendSearch(StringBuilder where, List<String> args, Kind selectedKind,
+                                        Status selectedStatus, String query) {
+        if (selectedStatus == null && (query == null || query.trim().isEmpty())) {
+            return true;
+        }
+        String[] tokens = searchTokens(query == null ? "" : query);
+        StringBuilder matches = new StringBuilder();
+        for (Kind kind : Kind.values()) {
+            if (selectedKind != null && kind != selectedKind) {
+                continue;
+            }
+            for (Outcome outcome : Outcome.values()) {
+                if ((selectedStatus != null && status(kind, outcome) != selectedStatus)
+                        || !matchesSearch(kind, outcome, tokens)) {
+                    continue;
+                }
+                if (matches.length() != 0) {
+                    matches.append(" OR ");
+                }
+                matches.append("(kind = ? AND outcome = ?)");
+                args.add(kind.name());
+                args.add(outcome.name());
+            }
+        }
+        if (matches.length() == 0) {
+            return false;
+        }
+        where.append(" AND (").append(matches).append(")");
+        return true;
+    }
+
+    static boolean matchesSearch(Kind kind, Outcome outcome, String query) {
+        return matchesSearch(kind, outcome, searchTokens(query));
+    }
+
+    private static String[] searchTokens(String query) {
+        return query.trim().toLowerCase(Locale.ROOT).split("\\s+");
+    }
+
+    private static boolean matchesSearch(Kind kind, Outcome outcome, String[] tokens) {
+        String searchable = (kind.name() + " " + kind.label() + " " + kind.layer() + " "
+                + outcome.name() + " " + outcome.label() + " " + status(kind, outcome).label
+                + " " + evidence(kind, outcome)).toLowerCase(Locale.ROOT);
+        for (String token : tokens) {
+            if (!searchable.contains(token)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static final class Store extends SQLiteOpenHelper {
+        Store(Context context) {
+            super(context, "privacy_log.db", null, 2);
+        }
+
+        @Override
+        public void onCreate(SQLiteDatabase db) {
+            db.execSQL("CREATE TABLE " + EVENTS + " (_id INTEGER PRIMARY KEY, "
+                    + "timestamp_ms INTEGER NOT NULL, kind TEXT NOT NULL, outcome TEXT NOT NULL, claude_version INTEGER NOT NULL DEFAULT 0)");
+            db.execSQL("CREATE INDEX privacy_event_time ON " + EVENTS + " (timestamp_ms)");
+            db.execSQL("CREATE TABLE " + SETTINGS + " (_id INTEGER PRIMARY KEY CHECK (_id = 1), "
+                    + "retention_days INTEGER NOT NULL CHECK (retention_days BETWEEN 1 AND 90))");
+            db.execSQL("INSERT INTO " + SETTINGS + " (_id, retention_days) VALUES (1, " + DEFAULT_DAYS + ")");
+        }
+
+        @Override
+        public void onUpgrade(SQLiteDatabase db, int from, int to) {
+            if (from == 1 && to == 2) {
+                db.execSQL("ALTER TABLE " + EVENTS + " ADD COLUMN claude_version INTEGER NOT NULL DEFAULT 0");
+                return;
+            }
+            throw new IllegalStateException("Unexpected privacy log schema");
+        }
+    }
+}

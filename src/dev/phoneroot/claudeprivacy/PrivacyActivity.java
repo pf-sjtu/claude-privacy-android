@@ -1,0 +1,715 @@
+package dev.phoneroot.claudeprivacy;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.app.DatePickerDialog;
+import android.content.Intent;
+import android.content.res.ColorStateList;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.Editable;
+import android.text.InputType;
+import android.text.TextWatcher;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.AdapterView;
+import android.widget.ArrayAdapter;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.Spinner;
+import android.widget.Switch;
+import android.widget.TextView;
+
+import java.io.IOException;
+import java.text.DateFormat;
+import java.text.SimpleDateFormat;
+import java.util.Locale;
+import java.util.ArrayList;
+import java.util.Calendar;
+import java.util.Date;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+import dev.phoneroot.claudeprivacy.ClaudePermissions.Permission;
+import dev.phoneroot.claudeprivacy.PrivacyLog.Kind;
+import dev.phoneroot.claudeprivacy.PrivacyLog.Outcome;
+
+public final class PrivacyActivity extends Activity {
+    private static final int PAPER = Color.rgb(237, 244, 241);
+    private static final int PANEL = Color.WHITE;
+    private static final int INK = Color.rgb(21, 47, 40);
+    private static final int SECONDARY = Color.rgb(61, 87, 79);
+    private static final int ACCENT = Color.rgb(17, 102, 82);
+    private static final int PALE = Color.rgb(214, 239, 229);
+    private static final int CHECK_MEDIA = 91;
+    private static final long DAY = 86_400_000L;
+
+    private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private final Handler ui = new Handler(Looper.getMainLooper());
+    private ClaudePermissions permissions;
+    private NotificationControl notifications;
+    private PrivacyLog log;
+    private LinearLayout body;
+    private LinearLayout entries;
+    private TextView logCount;
+    private TextView retentionLabel;
+    private String status = "";
+    private String latestHook = "";
+    private String query = "";
+    private Kind kind;
+    private int window = 1;
+    private int retention = 30;
+    private PrivacyLog.Status riskFilter;
+    private int page;
+    private int generation;
+    private int loadRevision;
+    private long customStart;
+    private long customEnd;
+    private boolean busy;
+
+    @Override public void onCreate(Bundle state) {
+        super.onCreate(state);
+        PanelVisibility.connect(this);
+        permissions = new ClaudePermissions(this);
+        notifications = new NotificationControl(this);
+        log = new PrivacyLog(this);
+        getWindow().setStatusBarColor(PAPER);
+        getWindow().setNavigationBarColor(PAPER);
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
+        long now = System.currentTimeMillis();
+        customStart = startOfDay(now - 6 * DAY);
+        customEnd = startOfDay(now) + DAY - 1;
+        if (state != null) {
+            page = state.getInt("page");
+            query = state.getString("query", "");
+            window = state.getInt("window", 1);
+            int savedRisk = state.getInt("risk", -1);
+            if (savedRisk >= 0 && savedRisk < PrivacyLog.Status.values().length) {
+                riskFilter = PrivacyLog.Status.values()[savedRisk];
+            }
+        }
+        if (getIntent().getBooleanExtra("open_logs", false)) page = 2;
+        render();
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        if (intent.getBooleanExtra("open_logs", false)) {
+            page = 2;
+            render();
+        }
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        if (body != null && page == 0 && !busy) refreshPermissions(generation);
+        if (body != null && page == 1) {
+            body.removeAllViews();
+            renderAttachments();
+        }
+        if (body != null && page == 2) refreshLogs();
+    }
+
+    @Override protected void onSaveInstanceState(Bundle state) {
+        state.putInt("page", page);
+        state.putString("query", query);
+        state.putInt("window", window);
+        state.putInt("risk", riskFilter == null ? -1 : riskFilter.ordinal());
+        super.onSaveInstanceState(state);
+    }
+
+    private void render() {
+        int run = ++generation;
+        LinearLayout root = stack();
+        root.setBackgroundColor(PAPER);
+        LinearLayout header = stack();
+        header.setPadding(dp(20), dp(15), dp(20), dp(10));
+        header.addView(text("Claude 隐私", 29, INK, true));
+        header.addView(text("本机管理 · 仅作用于 Claude", 14, SECONDARY, false));
+        root.addView(header);
+
+        LinearLayout tabs = new LinearLayout(this);
+        tabs.setPadding(dp(16), dp(2), dp(16), dp(10));
+        String[] names = {"权限", "附件", "日志"};
+        for (int i = 0; i < names.length; i++) {
+            final int index = i;
+            Button tab = button(names[i], page == i);
+            tab.setSelected(page == i);
+            tab.setContentDescription(names[i]);
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, dp(46), 1);
+            p.setMargins(dp(3), 0, dp(3), 0);
+            tabs.addView(tab, p);
+            tab.setOnClickListener(v -> {
+                if (page != index) {
+                    page = index;
+                    status = "";
+                    render();
+                }
+            });
+        }
+        root.addView(tabs);
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        body = stack();
+        body.setPadding(dp(18), dp(4), dp(18), dp(20));
+        scroll.addView(body);
+        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        setContentView(root);
+        if (page == 0) {
+            refreshPermissions(run);
+        } else if (page == 1) {
+            renderAttachments();
+        } else {
+            renderLogs();
+        }
+    }
+
+    private void refreshPermissions(int run) {
+        body.removeAllViews();
+        section("系统权限", "开关只针对 Claude。无需重启手机，关闭权限时 Android 可能结束 Claude。");
+        body.addView(cardText(busy ? "正在应用并回读系统状态…" : "正在读取 Android 实际状态…"));
+        if (busy) return;
+        worker.execute(() -> {
+            ClaudePermissions.Snapshot state = permissions.read();
+            ClaudePermissions.AppOpMode mic = ClaudePermissions.AppOpMode.UNKNOWN;
+            NotificationControl.State notice = NotificationControl.State.UNKNOWN;
+            try { mic = permissions.appOp(Permission.MICROPHONE); } catch (IOException ignored) {}
+            try { notice = notifications.read(); } catch (IOException ignored) {}
+            final ClaudePermissions.AppOpMode micMode = mic;
+            final NotificationControl.State noticeState = notice;
+            List<PrivacyLog.Entry> last = log.list(0, 0, Kind.MODULE, "");
+            if (!last.isEmpty()) {
+                latestHook = new SimpleDateFormat("yyyy/MM/dd HH:mm XXX", Locale.getDefault())
+                        .format(new Date(last.get(0).timestampMillis));
+            }
+            ui.post(() -> {
+                if (run == generation && !isFinishing() && !busy) showPermissionRows(state, micMode, noticeState);
+            });
+        });
+    }
+
+    private void showPermissionRows(ClaudePermissions.Snapshot state,
+                                    ClaudePermissions.AppOpMode micMode, NotificationControl.State notice) {
+        body.removeAllViews();
+        section("系统权限", "开关只针对 Claude。无需重启手机，关闭权限时 Android 可能结束 Claude。");
+        if (!status.isEmpty()) body.addView(cardText(status));
+        if (!state.installed) {
+            body.addView(cardText("未找到 Claude，暂无可管理权限。"));
+            return;
+        }
+        LinearLayout audio = card();
+        String micNote = "控制语音输入和录音。关闭后可随时重新允许。";
+        if (state.granted(Permission.MICROPHONE) && micMode == ClaudePermissions.AppOpMode.DENIED) {
+            micNote = "Android 已授予，AppOps 仍拒绝。请在系统权限页检查实际限制。";
+        } else if (state.granted(Permission.MICROPHONE) && micMode == ClaudePermissions.AppOpMode.FOREGROUND) {
+            micNote = "系统只在使用时允许。可打开 Claude 进行语音输入。";
+        }
+        addPermission(audio, state, Permission.MICROPHONE, "麦克风", micNote, Kind.MICROPHONE);
+        addPermission(audio, state, Permission.CAMERA, "相机", "系统相机权限。媒体可从附件页查看净化范围。", Kind.PERMISSION);
+        body.addView(audio);
+
+        LinearLayout location = card();
+        location.addView(text("位置", 17, INK, true));
+        location.addView(text("当前 " + locationLabel(state.location), 14, SECONDARY, false));
+        Button locationMode = button("调整定位", false);
+        locationMode.setEnabled(state.canChange() && state.declared(Permission.COARSE_LOCATION));
+        locationMode.setOnClickListener(v -> new AlertDialog.Builder(this).setTitle("Claude 定位")
+                .setSingleChoiceItems(new String[]{"关闭", "仅粗略位置", "精确位置"},
+                        state.location.ordinal(), (dialog, choice) -> {
+                            dialog.dismiss();
+                            change(Kind.LOCATION, choice != 0, () ->
+                                    permissions.setLocation(ClaudePermissions.LocationMode.values()[choice]));
+                        }).setNegativeButton("取消", null).show());
+        location.addView(locationMode);
+        if (state.declared(Permission.BACKGROUND_LOCATION)) {
+            addPermission(location, state, Permission.BACKGROUND_LOCATION, "后台定位", "单独控制后台的位置访问。", Kind.LOCATION);
+        }
+        body.addView(location);
+
+        LinearLayout calendar = card();
+        addPermission(calendar, state, Permission.CALENDAR_READ, "读取日历", "允许读取 Android 本地日历。", Kind.CALENDAR);
+        addPermission(calendar, state, Permission.CALENDAR_WRITE, "写入日历", "允许写入 Android 本地日历。", Kind.CALENDAR);
+        body.addView(calendar);
+
+        LinearLayout delivery = card();
+        if (notice == NotificationControl.State.UNKNOWN) {
+            delivery.addView(text("通知显示", 17, INK, true));
+            delivery.addView(text("当前系统状态无法由模块读取。系统设置仍可管理 Claude 的通知。", 14, SECONDARY, false));
+        } else {
+            addToggle(delivery, "通知显示", "控制设备上显示的通知。推送注册另行处理。",
+                    notice == NotificationControl.State.ENABLED,
+                    value -> change(Kind.NOTIFICATION, value, () -> notifications.set(value)));
+        }
+        Button notificationSettings = button("系统通知设置", false);
+        notificationSettings.setOnClickListener(v -> startActivity(notifications.settingsIntent()));
+        delivery.addView(notificationSettings);
+        body.addView(delivery);
+
+        LinearLayout related = card();
+        Permission[] dynamic = {Permission.STORAGE, Permission.PHOTOS, Permission.VIDEOS,
+                Permission.MEDIA_AUDIO, Permission.BLUETOOTH_SCAN, Permission.BLUETOOTH_CONNECT,
+                Permission.BLUETOOTH_ADVERTISE, Permission.NEARBY_WIFI};
+        String[] labels = {"共享存储", "读取照片", "读取视频", "读取音频", "扫描蓝牙", "蓝牙连接", "蓝牙广播", "附近 Wi‑Fi"};
+        for (int i = 0; i < dynamic.length; i++) {
+            if (state.declared(dynamic[i])) {
+                addPermission(related, state, dynamic[i], labels[i], "当前 Claude 版本声明的系统权限。", Kind.PERMISSION);
+            }
+        }
+        if (related.getChildCount() == 0) {
+            related.addView(text("媒体访问", 17, INK, true));
+            related.addView(text("当前 Claude 没有可切换的广泛媒体权限。选中的文件由系统临时授权。", 14, SECONDARY, false));
+        }
+        related.addView(text("健康数据", 17, INK, true));
+        related.addView(text("由 Health Connect 或账户连接授权管理。本页只调整 Android 应用权限。", 14, SECONDARY, false));
+        Button system = button("Claude 其他系统权限", false);
+        system.setOnClickListener(v -> startActivity(permissions.permissionsIntent()));
+        related.addView(system);
+        body.addView(related);
+
+        LinearLayout diag = card();
+        addToggle(diag, "Datadog 诊断阻断", "单独控制进程内防护。FlClash 同名规则仍由 FlClash 管理。",
+                GuardSettings.get(this, GuardSettings.DATADOG),
+                value -> changeSetting(GuardSettings.DATADOG, Kind.DIAGNOSTIC, value));
+        diag.addView(text(latestHook.isEmpty() ? "日志尚未收到模块注入事件。"
+                : "最近模块注入 " + latestHook, 13, SECONDARY, false));
+        body.addView(diag);
+    }
+
+    private static String locationLabel(ClaudePermissions.LocationMode mode) {
+        switch (mode) {
+            case APPROXIMATE: return "仅粗略位置";
+            case PRECISE: return "精确位置";
+            default: return "关闭";
+        }
+    }
+
+    private void addPermission(LinearLayout parent, ClaudePermissions.Snapshot state,
+                               Permission permission, String name, String note, Kind kind) {
+        if (!state.declared(permission)) {
+            parent.addView(text(name, 17, INK, true));
+            parent.addView(text("当前实装未声明可切换的权限。", 14, SECONDARY, false));
+            gap(parent, 10);
+            return;
+        }
+        Switch toggle = addToggle(parent, name, note, state.granted(permission),
+                value -> change(kind, value, () -> permissions.set(permission, value)));
+        toggle.setEnabled(state.canChange());
+    }
+
+    private void change(Kind kind, boolean enabled, Action action) {
+        if (busy) return;
+        busy = true;
+        refreshPermissions(generation);
+        worker.execute(() -> {
+            String result;
+            try {
+                action.run();
+                log.add(kind, enabled ? Outcome.ENABLED : Outcome.DISABLED);
+                result = "Android 已回读并确认更新。";
+            } catch (IOException | RuntimeException unavailable) {
+                log.add(kind, Outcome.FAILED);
+                result = "系统未确认更改。可查看 Claude 的系统权限设置。";
+            }
+            final String answer = result;
+            ui.post(() -> {
+                busy = false;
+                status = answer;
+                if (page == 0 && !isFinishing()) refreshPermissions(generation);
+            });
+        });
+    }
+
+    private void changeSetting(String key, Kind kind, boolean value) {
+        worker.execute(() -> {
+            boolean stored = GuardSettings.set(this, key, value);
+            log.add(kind, stored ? (value ? Outcome.ENABLED : Outcome.DISABLED) : Outcome.FAILED);
+            ui.post(() -> {
+                if (!stored && !isFinishing()) {
+                    status = "未能保存，请重试。";
+                    render();
+                }
+            });
+        });
+    }
+
+    private void renderAttachments() {
+        section("上传前净化", "通过 Claude 的文件入口选择。净化成功才交付副本，原件保留。");
+        LinearLayout toggles = card();
+        addToggle(toggles, "照片附件", "允许重新编码后的静态照片。去除 GPS、拍摄时间和时区等文件元数据。",
+                GuardSettings.get(this, GuardSettings.PHOTO),
+                value -> changeSetting(GuardSettings.PHOTO, Kind.PHOTO, value));
+        addToggle(toggles, "视频附件", "允许重新编码后的支持格式。遇到不支持的编码或处理失败会取消交付。",
+                GuardSettings.get(this, GuardSettings.VIDEO),
+                value -> changeSetting(GuardSettings.VIDEO, Kind.VIDEO, value));
+        addToggle(toggles, "文档附件", "允许 PDF 和支持的文档。文档内容及内部元数据保留。",
+                GuardSettings.get(this, GuardSettings.DOCUMENT),
+                value -> changeSetting(GuardSettings.DOCUMENT, Kind.MEDIA_ACCESS, value));
+        body.addView(toggles);
+        LinearLayout prepared = card();
+        prepared.addView(text("待添加的附件", 18, INK, true));
+        ArrayList<android.net.Uri> batch = PreparedAttachments.read(this);
+        if (batch.isEmpty()) {
+            prepared.addView(text("从文件管理器或相册分享给「Claude 隐私」，处理后回到 Claude，在「文件」中添加副本。", 14, SECONDARY, false));
+        } else {
+            prepared.addView(text("已准备 " + batch.size() + " 个。回到 Claude，在「文件」中添加。", 14, SECONDARY, false));
+            Button discard = button("清除暂存附件", false);
+            discard.setOnClickListener(v -> new AlertDialog.Builder(this).setTitle("清除暂存附件？")
+                    .setMessage("这会删除本机暂存副本，原文件保留。")
+                    .setNegativeButton("取消", null)
+                    .setPositiveButton("清除", (dialog, which) -> {
+                        PreparedAttachments.discard(this, batch);
+                        body.removeAllViews();
+                        renderAttachments();
+                    }).show());
+            prepared.addView(discard);
+        }
+        body.addView(prepared);
+        LinearLayout help = card();
+        help.addView(text("先在本机试一次", 18, INK, true));
+        help.addView(text("可以选择一份文件检查净化结果。此入口不会把文件发送给 Claude。", 14, SECONDARY, false));
+        Button inspect = button("选择测试文件", true);
+        inspect.setOnClickListener(v -> startActivityForResult(
+                new Intent(this, PrivatePickerActivity.class).setType("*/*")
+                        .putExtra(GuardSettings.CHECK_ONLY, true), CHECK_MEDIA));
+        help.addView(inspect);
+        if (!status.isEmpty()) help.addView(text(status, 14, ACCENT, true));
+        body.addView(help);
+        body.addView(cardText("画面内可见地点、时间水印和语音内容会保留。需要相机拍摄时，可先拍好再导入。"));
+    }
+
+    @Override protected void onActivityResult(int requestCode, int result, Intent data) {
+        super.onActivityResult(requestCode, result, data);
+        if (requestCode == CHECK_MEDIA && result == RESULT_OK && data != null && data.getData() != null) {
+            status = "本机副本已生成，未发送给 Claude。";
+            if (page == 1) render();
+        }
+    }
+
+    private void renderLogs() {
+        section("本机日志", "记录 Claude 工作事件和隐私判定。数据仅保存在本机。");
+        LinearLayout tools = card();
+        EditText search = new EditText(this);
+        search.setSingleLine(true);
+        search.setInputType(InputType.TYPE_CLASS_TEXT);
+        search.setHint("搜索事件、状态或证据");
+        search.setContentDescription("搜索日志");
+        search.setText(query);
+        search.setTextSize(16);
+        tools.addView(search);
+        ArrayList<String> filters = new ArrayList<>();
+        filters.add("全部类型");
+        for (Kind k : Kind.values()) filters.add(k.label());
+        Spinner event = spinner(filters);
+        event.setContentDescription("日志事件类型");
+        event.setSelection(kind == null ? 0 : 1 + kind.ordinal());
+        tools.addView(event);
+        ArrayList<String> statuses = new ArrayList<>();
+        statuses.add("全部状态");
+        for (PrivacyLog.Status status : PrivacyLog.Status.values()) statuses.add(status.label);
+        Spinner risks = spinner(statuses);
+        risks.setContentDescription("隐私风险状态");
+        risks.setSelection(riskFilter == null ? 0 : 1 + riskFilter.ordinal());
+        tools.addView(risks);
+        Button alerts = button("风险提醒 · " + PrivacyAlerts.LEVELS[PrivacyAlerts.level(this)], false);
+        alerts.setOnClickListener(v -> new AlertDialog.Builder(this).setTitle("风险提醒")
+                .setSingleChoiceItems(PrivacyAlerts.LEVELS, PrivacyAlerts.level(this), (dialog, choice) -> {
+                    PrivacyAlerts.setLevel(this, choice);
+                    alerts.setText("风险提醒 · " + PrivacyAlerts.LEVELS[choice]);
+                    dialog.dismiss();
+                }).setNeutralButton("发送测试通知", (dialog, choice) -> {
+                    if (!PrivacyAlerts.post(this, "测试提醒")) {
+                        startActivity(new Intent("android.settings.APP_NOTIFICATION_SETTINGS")
+                                .putExtra("android.provider.extra.APP_PACKAGE", getPackageName()));
+                    }
+                }).setNegativeButton("关闭", null).show());
+        tools.addView(alerts);
+        Spinner range = spinner(java.util.Arrays.asList("今天", "近 7 天", "全部留存", "自定日期"));
+        range.setContentDescription("日志日期范围");
+        range.setSelection(window);
+        tools.addView(range);
+        LinearLayout dates = new LinearLayout(this);
+        tools.addView(dates);
+        Button from = button("开始日期", false);
+        Button to = button("结束日期", false);
+        dates.addView(from, new LinearLayout.LayoutParams(0, -2, 1));
+        dates.addView(to, new LinearLayout.LayoutParams(0, -2, 1));
+        setDateLabels(from, to);
+        dates.setVisibility(window == 3 ? View.VISIBLE : View.GONE);
+        from.setOnClickListener(v -> dateDialog(true, from, to));
+        to.setOnClickListener(v -> dateDialog(false, from, to));
+        LinearLayout actions = new LinearLayout(this);
+        Button keep = button("留存 " + retention + " 天", false);
+        retentionLabel = keep;
+        Button clear = button("清空日志", false);
+        actions.addView(keep, new LinearLayout.LayoutParams(0, -2, 1));
+        actions.addView(clear, new LinearLayout.LayoutParams(0, -2, 1));
+        tools.addView(actions);
+        keep.setOnClickListener(v -> retentionDialog());
+        clear.setOnClickListener(v -> new AlertDialog.Builder(this).setTitle("清空所有本机日志？")
+                .setMessage("这会删除全部日志记录，保留权限和净化设置。")
+                .setNegativeButton("取消", null)
+                .setPositiveButton("清空", (d, which) -> worker.execute(() -> {
+                    log.clear();
+                    ui.post(this::refreshLogs);
+                })).show());
+        body.addView(tools);
+        logCount = text("正在读取", 13, SECONDARY, true);
+        body.addView(logCount);
+        entries = stack();
+        body.addView(entries);
+        search.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+                query = s.toString();
+                refreshLogs();
+            }
+            @Override public void afterTextChanged(Editable editable) {}
+        });
+        event.setOnItemSelectedListener(items(i -> {
+            kind = i == 0 ? null : Kind.values()[i - 1];
+            refreshLogs();
+        }));
+        risks.setOnItemSelectedListener(items(i -> {
+            riskFilter = i == 0 ? null : PrivacyLog.Status.values()[i - 1];
+            refreshLogs();
+        }));
+        range.setOnItemSelectedListener(items(i -> {
+            window = i;
+            dates.setVisibility(window == 3 ? View.VISIBLE : View.GONE);
+            refreshLogs();
+        }));
+        refreshLogs();
+    }
+
+    private void retentionDialog() {
+        EditText input = new EditText(this);
+        input.setInputType(InputType.TYPE_CLASS_NUMBER);
+        input.setHint("1 到 90 天");
+        input.setText(Integer.toString(retention));
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("日志留存天数")
+                .setMessage("更短的窗口会清除超期日志。")
+                .setView(input).setNegativeButton("取消", null).setPositiveButton("保存", null).create();
+        dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            try {
+                int days = Integer.parseInt(input.getText().toString().trim());
+                if (days < 1 || days > 90) throw new NumberFormatException();
+                worker.execute(() -> {
+                    log.setRetentionDays(days);
+                    ui.post(this::refreshLogs);
+                });
+                dialog.dismiss();
+            } catch (NumberFormatException invalid) {
+                input.setError("请输入 1 到 90");
+            }
+        }));
+        dialog.show();
+    }
+
+    private void dateDialog(boolean start, Button from, Button to) {
+        Calendar calendar = Calendar.getInstance();
+        calendar.setTimeInMillis(start ? customStart : customEnd);
+        new DatePickerDialog(this, (picker, y, m, d) -> {
+            Calendar selected = Calendar.getInstance();
+            selected.clear();
+            selected.set(y, m, d);
+            if (start) {
+                customStart = selected.getTimeInMillis();
+                customEnd = Math.max(customEnd, endOfDay(customStart));
+            } else {
+                customEnd = endOfDay(selected.getTimeInMillis());
+                customStart = Math.min(customStart, startOfDay(customEnd));
+            }
+            setDateLabels(from, to);
+            refreshLogs();
+        }, calendar.get(Calendar.YEAR), calendar.get(Calendar.MONTH),
+                calendar.get(Calendar.DAY_OF_MONTH)).show();
+    }
+
+    private void setDateLabels(Button from, Button to) {
+        DateFormat dates = DateFormat.getDateInstance(DateFormat.SHORT);
+        from.setText(dates.format(new Date(customStart)));
+        to.setText(dates.format(new Date(customEnd)));
+    }
+
+    private static long startOfDay(long millis) {
+        Calendar day = Calendar.getInstance();
+        day.setTimeInMillis(millis);
+        day.set(Calendar.HOUR_OF_DAY, 0);
+        day.set(Calendar.MINUTE, 0);
+        day.set(Calendar.SECOND, 0);
+        day.set(Calendar.MILLISECOND, 0);
+        return day.getTimeInMillis();
+    }
+
+    private static long endOfDay(long millis) {
+        Calendar day = Calendar.getInstance();
+        day.setTimeInMillis(startOfDay(millis));
+        day.add(Calendar.DAY_OF_YEAR, 1);
+        return day.getTimeInMillis() - 1;
+    }
+
+    private void refreshLogs() {
+        if (page != 2 || entries == null || isFinishing()) return;
+        int revision = ++loadRevision;
+        int run = generation;
+        long now = System.currentTimeMillis();
+        long start = window == 0 ? startOfDay(now)
+                : window == 1 ? startOfDay(now - 6 * DAY)
+                : window == 3 ? customStart : 0;
+        long end = window == 3 ? customEnd : 0;
+        Kind selected = kind;
+        PrivacyLog.Status selectedRisk = riskFilter;
+        String terms = query;
+        ui.postDelayed(() -> {
+            if (revision != loadRevision || run != generation || isFinishing()) return;
+            worker.execute(() -> {
+                List<PrivacyLog.Entry> list = log.list(start, end, selected, selectedRisk, terms);
+                int keep = log.getRetentionDays();
+                ui.post(() -> {
+                    if (revision == loadRevision && run == generation && !isFinishing()) {
+                        retention = keep;
+                        retentionLabel.setText("留存 " + keep + " 天");
+                        displayLogs(list);
+                    }
+                });
+            });
+        }, 180);
+    }
+
+    private void displayLogs(List<PrivacyLog.Entry> results) {
+        entries.removeAllViews();
+        logCount.setText("显示 " + results.size() + " 条");
+        if (results.isEmpty()) {
+            entries.addView(cardText("没有符合条件的记录。"));
+            return;
+        }
+        DateFormat dates = new SimpleDateFormat("yyyy/MM/dd HH:mm:ss XXX", Locale.getDefault());
+        for (PrivacyLog.Entry entry : results) {
+            LinearLayout row = card();
+            row.addView(text(entry.kind.label() + " · " + entry.outcome.label(), 16, INK, true));
+            row.addView(text(dates.format(new Date(entry.timestampMillis)) + " · " + entry.kind.layer(),
+                    13, SECONDARY, false));
+            PrivacyLog.Status status = PrivacyLog.status(entry.kind, entry.outcome);
+            int color = status == PrivacyLog.Status.RISK ? 0xff8e371c : ACCENT;
+            String version = entry.claudeVersion > 0 ? " · Claude " + entry.claudeVersion : "";
+            row.addView(text(status.label + version, 13, color, true));
+            String evidence = PrivacyLog.evidence(entry.kind, entry.outcome);
+            if (!evidence.isEmpty()) row.addView(text(evidence, 13, SECONDARY, false));
+            entries.addView(row);
+        }
+    }
+
+    private interface ToggleAction { void onToggle(boolean checked); }
+    private interface ItemAction { void onSelection(int index); }
+    private interface Action { void run() throws IOException; }
+
+    private AdapterView.OnItemSelectedListener items(ItemAction action) {
+        return new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> parent, View v, int index, long id) {
+                action.onSelection(index);
+            }
+            @Override public void onNothingSelected(AdapterView<?> parent) {}
+        };
+    }
+
+    private Spinner spinner(List<String> values) {
+        Spinner spinner = new Spinner(this);
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, values);
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        spinner.setAdapter(adapter);
+        spinner.setMinimumHeight(dp(44));
+        return spinner;
+    }
+
+    private Switch addToggle(LinearLayout parent, String title, String hint,
+                             boolean checked, ToggleAction action) {
+        LinearLayout top = new LinearLayout(this);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.setMinimumHeight(dp(48));
+        top.addView(text(title, 17, INK, true), new LinearLayout.LayoutParams(0, -2, 1));
+        Switch toggle = new Switch(this);
+        toggle.setShowText(false);
+        toggle.setMinimumWidth(dp(52));
+        toggle.setContentDescription(title);
+        toggle.setChecked(checked);
+        toggle.setOnCheckedChangeListener((view, value) -> action.onToggle(value));
+        top.addView(toggle);
+        parent.addView(top);
+        parent.addView(text(hint, 14, SECONDARY, false));
+        gap(parent, 8);
+        return toggle;
+    }
+
+    private void section(String title, String subtitle) {
+        body.addView(text(title, 22, INK, true));
+        body.addView(text(subtitle, 14, SECONDARY, false));
+        gap(body, 12);
+    }
+
+    private LinearLayout cardText(String text) {
+        LinearLayout card = card();
+        card.addView(text(text, 14, SECONDARY, false));
+        return card;
+    }
+
+    private LinearLayout card() {
+        LinearLayout card = stack();
+        card.setBackground(rounded(PANEL, 17));
+        card.setPadding(dp(15), dp(12), dp(15), dp(12));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+        params.bottomMargin = dp(9);
+        card.setLayoutParams(params);
+        return card;
+    }
+
+    private LinearLayout stack() {
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        return layout;
+    }
+
+    private TextView text(String value, int size, int color, boolean strong) {
+        TextView text = new TextView(this);
+        text.setText(value);
+        text.setTextSize(size);
+        text.setTextColor(color);
+        if (strong) text.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        text.setLineSpacing(dp(2), 1);
+        return text;
+    }
+
+    private Button button(String label, boolean primary) {
+        Button button = new Button(this);
+        button.setAllCaps(false);
+        button.setText(label);
+        button.setTextSize(14);
+        button.setMinHeight(dp(46));
+        button.setTextColor(primary ? PANEL : ACCENT);
+        button.setBackgroundTintList(ColorStateList.valueOf(primary ? ACCENT : PALE));
+        return button;
+    }
+
+    private GradientDrawable rounded(int color, int radius) {
+        GradientDrawable shape = new GradientDrawable();
+        shape.setColor(color);
+        shape.setCornerRadius(dp(radius));
+        return shape;
+    }
+
+    private void gap(ViewGroup group, int amount) {
+        group.addView(new View(this), new LinearLayout.LayoutParams(-1, dp(amount)));
+    }
+
+    private int dp(float value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+}

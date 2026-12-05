@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="dev.phoneroot.claudeprivacy" android:versionCode="6" android:versionName="1.5">
+    <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="30"/>
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <queries>
+        <package android:name="com.anthropic.claude"/>
+    </queries>
+    <application android:label="Claude 隐私" android:allowBackup="false"
+        android:theme="@style/PrivacyTheme" android:icon="@drawable/privacy_icon">
+        <meta-data android:name="xposedmodule" android:value="true"/>
+        <meta-data android:name="xposeddescription" android:value="Claude-only permission controls and attachment protection"/>
+        <meta-data android:name="xposedminversion" android:value="82"/>
+        <meta-data android:name="xposedscope" android:resource="@array/claude_scope"/>
+        <activity android:name=".PrivacyActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+        <activity android:name=".PrivatePickerActivity" android:exported="true"
+            android:excludeFromRecents="true"/>
+        <activity-alias android:name=".ImportAttachments"
+            android:targetActivity=".PrivatePickerActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND"/>
+                <action android:name="android.intent.action.SEND_MULTIPLE"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="image/*"/>
+                <data android:mimeType="video/*"/>
+                <data android:mimeType="application/pdf"/>
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document"/>
+                <data android:mimeType="text/plain"/>
+                <data android:mimeType="text/csv"/>
+                <data android:mimeType="text/html"/>
+                <data android:mimeType="application/json"/>
+            </intent-filter>
+        </activity-alias>
+        <provider android:name=".GuardProvider" android:authorities="dev.phoneroot.claudeprivacy.control"
+            android:exported="true"/>
+        <provider android:name=".AttachmentProvider" android:authorities="dev.phoneroot.claudeprivacy.media"
+            android:exported="false" android:grantUriPermissions="true"/>
+        <receiver android:name=".AttachmentExpiry" android:exported="false"/>
+        <receiver android:name=".PanelVisibility" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED"/>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

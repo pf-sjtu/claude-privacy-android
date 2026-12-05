@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="dev.phoneroot.claudeprivacy.test" android:versionCode="6" android:versionName="6">
+    <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="30"/>
+    <application android:label="Claude Privacy Synthetic Tests" android:allowBackup="false">
+        <activity android:name="dev.phoneroot.claudeprivacy.FixtureShareActivity" android:exported="true"/>
+        <provider android:name="dev.phoneroot.claudeprivacy.FixtureDocumentsProvider"
+            android:authorities="dev.phoneroot.claudeprivacy.test.documents"
+            android:permission="android.permission.MANAGE_DOCUMENTS"
+            android:exported="true" android:grantUriPermissions="true">
+            <intent-filter>
+                <action android:name="android.content.action.DOCUMENTS_PROVIDER"/>
+            </intent-filter>
+        </provider>
+    </application>
+    <instrumentation android:name="dev.phoneroot.claudeprivacy.DeviceMediaProbe"
+        android:targetPackage="dev.phoneroot.claudeprivacy"/>
+</manifest>

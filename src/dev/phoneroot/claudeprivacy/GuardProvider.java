@@ -1,0 +1,105 @@
+package dev.phoneroot.claudeprivacy;
+
+import android.content.ContentProvider;
+import android.content.ContentValues;
+import android.content.Context;
+import android.content.pm.PackageManager;
+import android.database.Cursor;
+import android.net.Uri;
+import android.os.Binder;
+import android.os.Bundle;
+
+import java.util.HashMap;
+import java.util.Map;
+
+public final class GuardProvider extends ContentProvider {
+    static final Uri URI = Uri.parse("content://dev.phoneroot.claudeprivacy.control");
+    private final Map<String, Long> lastEvent = new HashMap<>();
+
+    @Override public boolean onCreate() { return true; }
+
+    @Override public Bundle call(String method, String arg, Bundle extras) {
+        Context context = getContext();
+        enforceClaude(context);
+        if ("configuration".equals(method)) {
+            return GuardSettings.config(context);
+        }
+        if ("event".equals(method) && extras != null) {
+            PrivacyLog.Kind kind = PrivacyLog.Kind.valueOf(extras.getString("kind", ""));
+            PrivacyLog.Outcome outcome = PrivacyLog.Outcome.valueOf(extras.getString("outcome", ""));
+            if (!allowed(kind, outcome)) throw new SecurityException("Unsupported event");
+            String key = kind.name() + outcome.name();
+            synchronized (lastEvent) {
+                long now = android.os.SystemClock.elapsedRealtime();
+                Long previous = lastEvent.get(key);
+                if (previous != null && now - previous < 2_000) {
+                    return new Bundle();
+                }
+                lastEvent.put(key, now);
+            }
+            long identity = Binder.clearCallingIdentity();
+            try (PrivacyLog log = new PrivacyLog(context)) {
+                log.add(kind, outcome);
+                if (kind == PrivacyLog.Kind.MODULE && outcome == PrivacyLog.Outcome.ENABLED) {
+                    recordVersionChange(context, log);
+                }
+            } finally {
+                Binder.restoreCallingIdentity(identity);
+            }
+            return new Bundle();
+        }
+        throw new SecurityException("Unsupported request");
+    }
+
+    private static boolean allowed(PrivacyLog.Kind kind, PrivacyLog.Outcome outcome) {
+        switch (kind) {
+            case MODULE:
+                return outcome == PrivacyLog.Outcome.ENABLED || outcome == PrivacyLog.Outcome.FOREGROUND
+                        || outcome == PrivacyLog.Outcome.BACKGROUND;
+            case MEDIA_ACCESS:
+                return outcome == PrivacyLog.Outcome.ENABLED || outcome == PrivacyLog.Outcome.BLOCKED
+                        || outcome == PrivacyLog.Outcome.FAILED;
+            case DIAGNOSTIC:
+                if (outcome == PrivacyLog.Outcome.BLOCKED) return true;
+                return outcome == PrivacyLog.Outcome.OBSERVED;
+            case COVERAGE: case ANDROID_ID: case NETWORK_INTERFACE: case SIM: case APP_LIST:
+            case SIFT: case SEGMENT: case SENTRY: case FIREBASE: case FIRST_PARTY: case FIRST_PARTY_EVENT:
+                return outcome == PrivacyLog.Outcome.OBSERVED;
+            default: return false;
+        }
+    }
+
+    private synchronized void recordVersionChange(Context context, PrivacyLog log) {
+        long current = PrivacyLog.installedVersion(context);
+        if (current <= 0) return;
+        android.content.SharedPreferences prefs = context.getSharedPreferences("observed_version", 0);
+        long previous = prefs.getLong("claude", 0);
+        if (previous != 0 && previous != current) log.add(PrivacyLog.Kind.UPDATE, PrivacyLog.Outcome.CHANGED);
+        if (previous != current) prefs.edit().putLong("claude", current).commit();
+    }
+
+    private static void enforceClaude(Context context) {
+        int caller = Binder.getCallingUid();
+        PackageManager pm = context.getPackageManager();
+        try {
+            int expected = pm.getApplicationInfo(GuardSettings.APP, 0).uid;
+            String[] packages = pm.getPackagesForUid(caller);
+            if (caller != expected || packages == null || packages.length != 1
+                    || !GuardSettings.APP.equals(packages[0])) {
+                throw new SecurityException("Claude process required");
+            }
+        } catch (PackageManager.NameNotFoundException missing) {
+            throw new SecurityException("Claude unavailable");
+        }
+    }
+
+    @Override public Cursor query(Uri u, String[] p, String s, String[] a, String o) { throw denied(); }
+    @Override public String getType(Uri u) { return null; }
+    @Override public Uri insert(Uri u, ContentValues v) { throw denied(); }
+    @Override public int update(Uri u, ContentValues v, String s, String[] a) { throw denied(); }
+    @Override public int delete(Uri u, String s, String[] a) { throw denied(); }
+
+    private SecurityException denied() {
+        return new SecurityException("No direct access");
+    }
+}

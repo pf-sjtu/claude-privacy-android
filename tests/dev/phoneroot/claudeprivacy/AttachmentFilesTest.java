@@ -1,0 +1,50 @@
+package dev.phoneroot.claudeprivacy;
+
+import java.io.File;
+import java.nio.file.Files;
+
+public final class AttachmentFilesTest {
+    public static void main(String[] args) throws Exception {
+        File root = Files.createTempDirectory(new File(args[0]).toPath(), "expiry-test-").toFile();
+        File delivered = new File(root, "00000000000000000000000000000001");
+        File pending = new File(root, "00000000000000000000000000000002");
+        File unrelated = new File(root, "unrelated");
+        File deliveredFile = new File(delivered, "Document-1.pdf");
+        File pendingFile = new File(pending, "Photo-1.jpg");
+        File temporary = new File(delivered, "staging-media.tmp");
+        try {
+            check(delivered.mkdir() && pending.mkdir() && unrelated.mkdir(), "test folders");
+            check(deliveredFile.createNewFile() && pendingFile.createNewFile(), "test copies");
+            check(temporary.createNewFile(), "interrupted staging copy");
+            long now = System.currentTimeMillis();
+            check(delivered.setLastModified(now - AttachmentFiles.RETENTION_MILLIS), "legacy timestamp");
+            check(pending.setLastModified(now - 10_000), "fresh timestamp");
+            long deadline = delivered.lastModified() + AttachmentFiles.RETENTION_MILLIS;
+            check(AttachmentFiles.readable(delivered, deliveredFile, deadline - 1), "before expiry");
+            check(!AttachmentFiles.readable(delivered, deliveredFile, deadline), "deny at expiry");
+            check(deliveredFile.exists(), "URI rejection is separate from disk reclamation");
+            long next = AttachmentFiles.reconcile(root, deadline);
+            check(!delivered.exists() && !temporary.exists(), "reclaim delivered batch without new upload");
+            check(pendingFile.isFile() && AttachmentFiles.readable(pending, pendingFile, deadline),
+                    "fresh batch still readable");
+            check(unrelated.isDirectory(), "unrelated sibling untouched");
+            check(next == pending.lastModified() + AttachmentFiles.RETENTION_MILLIS, "next deadline");
+            check(AttachmentFiles.reconcile(root, next) == AttachmentFiles.NO_DEADLINE,
+                    "no alarm deadline after final batch");
+            check(!pendingFile.exists(), "second expired file reclaimed");
+        } finally {
+            temporary.delete();
+            deliveredFile.delete();
+            pendingFile.delete();
+            delivered.delete();
+            pending.delete();
+            unrelated.delete();
+            root.delete();
+        }
+        System.out.println("Attachment read deadline and filesystem cleanup checks passed.");
+    }
+
+    private static void check(boolean condition, String test) {
+        if (!condition) throw new AssertionError(test);
+    }
+}
