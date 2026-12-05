@@ -17,6 +17,11 @@ public final class BodyEvidenceTest {
         evidence.record(equalBody, Collections.emptySet());
         check(evidence.fields(equalBody).isEmpty());
         check(evidence.fields(body).size() == 1);
+        check(evidence.take(equalBody).isEmpty());
+        check(evidence.take(equalBody) == null);
+        check(evidence.take(body).equals(Collections.singletonList("SIFT_ADDRESSES")));
+        check(evidence.fields(body) == null);
+        check(evidence.take(null) == null);
         Object[] active = new Object[65];
         for (int n = 0; n < active.length; n++) {
             active[n] = new Object();

@@ -75,7 +75,16 @@ public final class PrivacyLog implements AutoCloseable {
         SIFT_HTTP_BUILD("Sift 有回执 · 型号或构建", "HTTP 回执"),
         SIFT_HTTP_ID("Sift 有回执 · Android ID", "HTTP 回执"),
         SIFT_HTTP_RADIO("Sift 有回执 · SIM 或运营商", "HTTP 回执"),
-        SIFT_HTTP_APPS("Sift 有回执 · 应用列表", "HTTP 回执");
+        SIFT_HTTP_APPS("Sift 有回执 · 应用列表", "HTTP 回执"),
+        SIFT_SDK_SUBMIT("Sift 批次进入 SDK 发送方法", "SDK 发送"),
+        SIFT_SDK_NO_STATUS("Sift SDK 执行结束未返回 HTTP 状态", "SDK 回执"),
+        SIFT_SDK_HTTP_2XX("Sift SDK 回调返回 2xx", "SDK 回执"),
+        SIFT_SDK_HTTP_OTHER("Sift SDK 回调返回非 2xx", "SDK 回执"),
+        SIFT_SDK_HTTP_ADDRESSES("Sift SDK 返回 2xx · 本地接口地址", "SDK 回执"),
+        SIFT_SDK_HTTP_BUILD("Sift SDK 返回 2xx · 型号或构建", "SDK 回执"),
+        SIFT_SDK_HTTP_ID("Sift SDK 返回 2xx · Android ID", "SDK 回执"),
+        SIFT_SDK_HTTP_RADIO("Sift SDK 返回 2xx · SIM 或运营商", "SDK 回执"),
+        SIFT_SDK_HTTP_APPS("Sift SDK 返回 2xx · 应用列表", "SDK 回执");
 
         private final String label;
         private final String layer;
@@ -129,6 +138,16 @@ public final class PrivacyLog implements AutoCloseable {
     public static Status status(Kind kind, Outcome result) {
         if (result == Outcome.BLOCKED || ((kind == Kind.PHOTO || kind == Kind.VIDEO || kind == Kind.DOCUMENT)
                 && result == Outcome.SUCCEEDED)) return Status.HANDLED;
+        if (result == Outcome.OBSERVED) {
+            switch (kind) {
+                case SIFT_HTTP_ADDRESSES: case SIFT_HTTP_BUILD: case SIFT_HTTP_ID:
+                case SIFT_HTTP_RADIO: case SIFT_HTTP_APPS:
+                case SIFT_SDK_HTTP_ADDRESSES: case SIFT_SDK_HTTP_BUILD: case SIFT_SDK_HTTP_ID:
+                case SIFT_SDK_HTTP_RADIO: case SIFT_SDK_HTTP_APPS:
+                    return Status.RISK;
+                default: break;
+            }
+        }
         if (kind == Kind.COVERAGE || kind == Kind.DOCUMENT
                 || (result == Outcome.FAILED && (kind == Kind.PHOTO || kind == Kind.VIDEO
                     || kind == Kind.MEDIA_ACCESS))) return Status.RISK;
@@ -155,6 +174,9 @@ public final class PrivacyLog implements AutoCloseable {
         if (kind == Kind.SIFT_BATCH_APPS_EMPTY) return "这次核对的设备条目没有非空应用列表；不能推广到其他批次。";
         if (kind == Kind.SIFT_BODY_ENCODED) return "Sift 外层上传批次已关联到交给请求构建器的压缩对象。";
         if (kind == Kind.SIFT_BODY_LINKED) return "同一个框架请求体对象包含 Sift 上传批次；尚无发送或回执证据。";
+        if (kind == Kind.SIFT_SDK_SUBMIT) return "同一压缩体进入 Sift SDK 发送方法；网络交换是否开始待核验。";
+        if (kind == Kind.SIFT_SDK_NO_STATUS) return "已关联 SDK 调用结束，但未取得有效 HTTP 状态。";
+        if ("SDK 回执".equals(kind.layer())) return "该 SDK 调用返回 HTTP 状态。接收端的处理与留存仍待核验。";
         if ("HTTP 回执".equals(kind.layer())) return "同一请求和网络交换在客户端返回 HTTP 回执；未读取响应内容，服务器留存未知。";
         if ("上传批次序列化".equals(kind.layer())) return "在 Sift 外层上传批次序列化期间观察到。未记录值，也未核验是否发出或到达。";
         if (kind == Kind.FID_CREATE || kind == Kind.FID_REFRESH || kind == Kind.FCM_TOPIC) {

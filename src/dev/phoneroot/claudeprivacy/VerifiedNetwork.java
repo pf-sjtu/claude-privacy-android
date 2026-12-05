@@ -18,7 +18,9 @@ final class VerifiedNetwork {
     private static final ThreadLocal<Set<String>> siftBatch = new ThreadLocal<>();
     private static final ThreadLocal<Set<String>> encoding = new ThreadLocal<>();
     private static final BodyEvidence bodies = new BodyEvidence();
+    private static final BodyEvidence pendingUploads = new BodyEvidence();
     private static final String CHECKED_APPS = "checked_app_list";
+    private static final String SIFT_ROUTE = "v3/accounts/{account}/mobile_events";
 
     private VerifiedNetwork() {}
 
@@ -66,6 +68,7 @@ final class VerifiedNetwork {
         guard.safeHook(() -> hookChain(loader, guard), "verified request chain");
         guard.safeHook(() -> hookOuterBatch(loader, guard), "Sift outer upload batch");
         guard.safeHook(() -> hookBodyEncoding(loader, guard), "Sift body correlation");
+        guard.safeHook(() -> hookSiftUpload(loader, guard), "Sift upload outcome");
         guard.safeHook(() -> XposedHelpers.findAndHookMethod(
                 "com.google.firebase.messaging.FirebaseMessaging", loader, "B", new XC_MethodHook() {
                     @Override protected void beforeHookedMethod(MethodHookParam call) {
@@ -160,7 +163,7 @@ final class VerifiedNetwork {
                         if (call.hasThrowable() || fields == null || !fields.contains("SIFT_BATCH")
                                 || !"application/json".equals(call.args[0]) || !"gzip".equals(call.args[1])) return;
                         try {
-                            if (!"v3/accounts/{account}/mobile_events".equals(
+                            if (!SIFT_ROUTE.equals(
                                     XposedHelpers.getObjectField(call.thisObject, "C"))) return;
                             Object body = XposedHelpers.getObjectField(call.thisObject, "N");
                             if (body == null || !"i14.bm".equals(body.getClass().getName())
@@ -171,6 +174,52 @@ final class VerifiedNetwork {
                             guard.observe("SIFT_BODY_ENCODED");
                         } catch (RuntimeException | LinkageError unsupported) {
                             guard.observe("COVERAGE");
+                        }
+                    }
+                });
+    }
+
+    private static void hookSiftUpload(ClassLoader loader, GuardEntry guard) {
+        Class<?> request = XposedHelpers.findClass("i14.n", loader);
+        Class<?> continuation = XposedHelpers.findClass("d54.pd", loader);
+        Object suspended = XposedHelpers.getStaticObjectField(
+                XposedHelpers.findClass("p40.b", loader), "X");
+        XposedHelpers.findAndHookMethod("e22.c", loader, "BK", request, continuation,
+                new XC_MethodHook() {
+                    @Override protected void beforeHookedMethod(MethodHookParam call) {
+                        Object input = call.args[0];
+                        if (input == null) return; // Coroutine resumed with the original continuation.
+                        try {
+                            if (!SIFT_ROUTE.equals(XposedHelpers.getObjectField(input, "C"))) return;
+                            Object body = XposedHelpers.getObjectField(input, "K");
+                            if (body == null || !"i14.bm".equals(body.getClass().getName())) return;
+                            List<String> fields = bodies.fields(XposedHelpers.getObjectField(body, "C"));
+                            if (fields == null) return;
+                            pendingUploads.record(call.args[1], fields);
+                            guard.observe("SIFT_SDK_SUBMIT");
+                        } catch (RuntimeException | LinkageError unsupported) {
+                            guard.observe("COVERAGE");
+                        }
+                    }
+
+                    @Override protected void afterHookedMethod(MethodHookParam call) {
+                        Object result = call.getResult();
+                        if (!call.hasThrowable() && result == suspended) return;
+                        List<String> fields = pendingUploads.take(call.args[1]);
+                        if (fields == null) return;
+                        if (!(result instanceof Integer) || call.hasThrowable()) {
+                            guard.observe("SIFT_SDK_NO_STATUS");
+                            return;
+                        }
+                        int status = (Integer) result;
+                        if (status < 100 || status > 599) {
+                            guard.observe("SIFT_SDK_NO_STATUS");
+                            return;
+                        }
+                        boolean success = status >= 200 && status < 300;
+                        guard.observe(success ? "SIFT_SDK_HTTP_2XX" : "SIFT_SDK_HTTP_OTHER");
+                        if (success) {
+                            for (String field : fields) guard.observe("SIFT_SDK_HTTP_" + field.substring(5));
                         }
                     }
                 });

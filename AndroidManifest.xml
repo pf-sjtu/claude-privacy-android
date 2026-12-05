@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="dev.phoneroot.claudeprivacy" android:versionCode="14" android:versionName="1.9.4">
+    package="dev.phoneroot.claudeprivacy" android:versionCode="16" android:versionName="1.9.6">
     <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="30"/>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>

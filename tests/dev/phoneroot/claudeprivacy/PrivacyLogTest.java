@@ -20,6 +20,12 @@ public final class PrivacyLogTest {
                 == PrivacyLog.Status.HANDLED, "Sanitized media is handled");
         check(PrivacyLog.status(PrivacyLog.Kind.ANDROID_ID, PrivacyLog.Outcome.OBSERVED)
                 == PrivacyLog.Status.REVIEW, "API observation is not a leak finding");
+        check(PrivacyLog.status(PrivacyLog.Kind.SIFT_SDK_HTTP_2XX, PrivacyLog.Outcome.OBSERVED)
+                == PrivacyLog.Status.REVIEW, "HTTP status alone does not identify a field");
+        check(PrivacyLog.status(PrivacyLog.Kind.SIFT_BATCH_ADDRESSES, PrivacyLog.Outcome.OBSERVED)
+                == PrivacyLog.Status.REVIEW, "Batch field alone does not establish a response");
+        check(PrivacyLog.status(PrivacyLog.Kind.SIFT_SDK_HTTP_ADDRESSES, PrivacyLog.Outcome.OBSERVED)
+                == PrivacyLog.Status.RISK, "Field correlated with a 2xx warrants notice");
         check(PrivacyLog.status(PrivacyLog.Kind.DOCUMENT, PrivacyLog.Outcome.OBSERVED)
                 == PrivacyLog.Status.RISK, "Retained document metadata warrants notice");
         check(PrivacyLog.status(PrivacyLog.Kind.UPDATE, PrivacyLog.Outcome.CHANGED)
