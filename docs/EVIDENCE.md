@@ -396,3 +396,16 @@ Android ID、SIM/运营商、本地网络接口和系统应用列表的 API 观�
   - 独立公开公告 [GHSA-wgrm-67xf-hhpq](https://github.com/mozilla/pdf.js/security/advisories/GHSA-wgrm-67xf-hhpq) 说明旧版 PDF.js 的动态求值存在风险；**本次未证明 Claude 的具体配置或存在漏洞，未进行漏洞测试，不打包旧版依赖，无新域名**。26 类目标未完成。
 
 - GitHub Actions 第 38 次运行（47599703008）发布 [v1.9.59](https://github.com/pf-sjtu/claude-privacy-android/releases/tag/v1.9.59)，标签指向 0f94a90d437b64b41fe35090bae71156ef87b38b。下载包 SHA-256 为 6045da1475fef22abae827682bfb8ec7f8c864856e4db17116aa0081cfbc7f1d，与随包一致。官方发布签名、自适应图标、仅 Claude 作用域及禁备份检查通过。ZTE 继续使用独立签名的本机 1.9.45。
+
+## 1.9.45 同机 WebView 策略执行对照（`2026-12-06 10:48:41 +08:00`）
+
+- **环境与未改动状态**：ZTE Android 11、当前 WebView `com.google.android.webview` `158.0.8127.92`。正式本机模块 `1.9.45`（公开同源 [v1.9.59](https://github.com/pf-sjtu/claude-privacy-android/releases/tag/v1.9.59)，模块 APK SHA-256 `be7fcc16635e9b304d16026683b5611eac0eb7bb03f4fbb15245ed14ee2e834a` 一致）与 Claude 均未替换；正式代码与 APK 无变化。
+- **独立普通测试 APK 夹具与测法**：使用临时证书签名的独立普通测试 APK（instrumentation result code `-1`），在同版本 `WebView`（`158.0.8127.92`）下每组重建 `WebView` 实例，由 `WebResourceResponse` 提供 `localhost` 合成主文档，图片实际请求发往不同端口的 `127.0.0.1` 本地接收器（参见 [Android WebView 文档](https://developer.android.com/reference/android/webkit/WebView) 与 [Android WebResourceResponse 文档](https://developer.android.com/reference/android/webkit/WebResourceResponse)）。全程仅记录请求头是否存在与 `document.featurePolicy.allowsFeature` 的六项布尔（定位、相机、麦克风、加速度计、陀螺仪、磁力计），不记录私有路径及固定 IP 之外的动态端口或日志值，无任何外部地址、无真实 PDF 或用户数据。
+- **响应头对照组与策略执行结论**：
+  - 基线响应头组：`referer_present`，六项布尔 `111111`；
+  - 模拟模块响应同样的 `Referrer-Policy: no-referrer` 与 `Permissions-Policy` 对照组：`referer_absent`，六项布尔 `000000`。
+  - 两组均收到本地网络请求，证明同机该版本 WebView 能够接收并执行上述合成响应头策略。
+- **内嵌 HTML 对照与保留边界**：
+  - 内嵌 HTML 有基础 URL 与无基础 URL 两对对照均输出 `no_request` 与 `111111`，因此**不能证明内嵌 HTML 的 `referrer` 是否清除**；继续保留此前 `1.9.45` 真实 Claude 开关命中策略（`PDF_INLINE_PRIVACY_APPLIED`）的独立事实。
+  - **未调用权限实际读取，不证明 Claude 自然命中该响应头分支或生产 CDN 请求头**；保持 26 类目标开放（未完成）。
+- **清理状态**：测试后已完成夹具卸载与缺席回读，临时签名密钥已清理，正式本机模块 `1.9.45` 与 `v1.9.59` 状态及 26 类开放目标均保持不变。
