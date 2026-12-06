@@ -426,3 +426,28 @@ Android ID、SIM/运营商、本地网络接口和系统应用列表的 API 观�
   - 查询 `com.android.chrome` 普通服务与 AndroidX 精确 `EphemeralBrowsing` 类别均匹配 `CustomTabsConnectionService`。
   - **严格边界**：仅说明声明能力，不证明会话隔离、自然 Claude 链接行为或 OAuth 流程；继续保留先前 `1.9.35` Claude 帮助页交接测试边界。
 - **收尾清理与总目标状态**：ADB reverse 转发已撤销且复查为空，合成测试标签页已精确关闭，单条合成访问历史未确认删除；未改动浏览器、代理或 Claude 配置，无 APK 改动，总目标仍未完成。
+
+## 1.9.46 实测：Chrome 158 临时 Custom Tabs Cookie 隔离与「帮助页使用临时浏览会话」开关对照（`2026-12-06 10:57–11:06 +08:00`）
+
+- **环境与发布状态**：`2026-12-06 10:57–11:06 +08:00`，ZTE Android 11、Claude `1.261203.19`、Chrome `158.0.8127.42`。公开同源版本为 [v1.9.60](https://github.com/pf-sjtu/claude-privacy-android/releases/tag/v1.9.60)。
+- **独立夹具 Chrome 临时浏览 Cookie 隔离对照（`2026-12-06 10:57:48 +08:00`）**：
+  - 真机独立临时签名夹具通过标准 Intent Custom Tabs `SESSION`（`binder=null`）以及 `ENABLE_EPHEMERAL_BROWSING` 访问单一回环合成接收端（参考 [AndroidX CustomTabsIntent 文档](https://developer.android.com/reference/androidx/browser/customtabs/CustomTabsIntent) 与 [AndroidX CustomTabsService 文档](https://developer.android.com/reference/androidx/browser/customtabs/CustomTabsService)），按同源 follow-up 对照且**只记录布尔**：
+    - 普通合成 Cookie 可读；
+    - 临时会话没有普通 Cookie，且会话内自身 Cookie 可读；
+    - 关闭重开临时后两种 Cookie 均无（首次重开缺回执，确认前一标签退出后重跑通过）；
+    - 再回普通会话仍有其自身 Cookie，且无临时 Cookie；
+    - 同源清理后两种 Cookie 均无。
+  - **清理与边界**：夹具、临时签名材料、ADB reverse 均已清理，已确认关闭合成 Custom Tabs；**不宣称清理普通浏览历史，未访问真实站点账号**。
+- **独立开关「帮助页使用临时浏览会话」与 `1.9.46` (`versionCode 56`) 截获对照**：
+  - 本机 `1.9.46` (`versionCode 56`) 开发独立**默认关闭**开关「帮助页使用临时浏览会话」，仅限已核验 Claude 主进程的精确 HTTPS 公开帮助首页/文章；
+  - 只在原目标浏览器声明支持时请求临时浏览，保持原本方式用于不支持、认证头、登录和 OAuth 路径，且**与语言开关独立**；**不会抹掉浏览器自己发送的语言/时区/设备字段**。
+  - `1.9.46` (`versionCode 56`) 主机测试、签名、图标、禁备份和仅 Claude 作用域校验均通过。
+  - 在同签名临时模块中用真实 Claude builder `b15.f` 与 `BK`、实际包管理查询，在 `startActivity` 截获（不发送）开启和关闭组：
+    - 开启时：`public=true`、`auth_path=false`、`explicit_auth=false`、`unsupported=false`；
+    - 关闭组：四组均 `false`；
+    - 两个 `enabled=result` 对照均通过。
+- **正式包回装与严格未证实边界（`2026-12-06 11:05:46 +08:00`）**：
+  - `2026-12-06 11:05:46 +08:00` 正式 `1.9.46` 回装，SHA-256 `963015d8a7b7379f4d79f113a450616d31c3cf635270d59feac1f58b97e68b53` 匹配、49 观察点，开关默认关闭，正式包无探针。
+  - **自然 Claude UI 未找到公开帮助入口，本轮未真实打开帮助页或 OAuth，避免把独立浏览器隔离和进程内 Intent 当作一条自然端到端路径**；保持 26 类目标开放（未完成）。
+
+- GitHub Actions 第 39 次运行（47601625104）发布 [v1.9.60](https://github.com/pf-sjtu/claude-privacy-android/releases/tag/v1.9.60)，标签指向 3631a663e1be93d6c8da06db1eef0bd6023db727。下载包 SHA-256 为 6ad46fa1cb90c706cb5cf87ea2af73cc5bf13312253e6574eac722164cb84607，与随包一致。固定公开签名、自适应图标、仅 Claude 作用域及禁备份检查通过。ZTE 继续使用独立签名的本机 1.9.46，默认关闭帮助页临时会话。
