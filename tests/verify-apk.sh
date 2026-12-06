@@ -24,6 +24,10 @@ fi
 check "E: adaptive-icon" "$("$aapt" dump xmltree "$apk" "$icon_v26")"
 check "E: monochrome" "$("$aapt" dump xmltree "$apk" "$icon_v33")"
 manifest="$("$aapt" dump xmltree "$apk" AndroidManifest.xml)"
+if ! grep -Eq '^[[:space:]]+A: android:allowBackup\(0x01010280\)=\(type 0x12\)0x0([[:space:]]|$)' <<< "$manifest"; then
+    printf 'APK application must explicitly disable Android backup.\n' >&2
+    exit 1
+fi
 for metadata in xposedmodule xposedminversion xposeddescription xposedscope; do
     check "\"$metadata\"" "$manifest"
 done
