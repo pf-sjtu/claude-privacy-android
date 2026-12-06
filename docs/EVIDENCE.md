@@ -317,3 +317,33 @@ Android ID、SIM/运营商、本地网络接口和系统应用列表的 API 观�
   - 测试覆盖模块同 UID 的读取与属性查询。真实 Claude 进程复用已有授权、视频预览和上传仍待验收。
 
 - **到期与冷启动回归**：2026-12-06 04:47 +08:00，合成副本到期前可读，到期后拒绝读取并由维护任务从磁盘删除。卸载测试应用后，Claude 正常冷启动，覆盖快照显示模块版本码 51、Claude 版本码 26120319，48 个观察点均已安装。
+
+## 1.9.41 复测：跨 UID 已交付 URI 授权生命周期与 PM 备份标志对照（`2026-12-06 10:06:50 +08:00`）
+
+- **测试条件与发布口径**：ZTE Android 11、官方 Claude `1.261203.19`，正式本机模块 `1.9.41` 未替换；已发布相同实现 `v1.9.57`，不另发 APK。
+- **跨 UID 独立夹具受控实测**：
+  - 隔离签名 instrumentation 在模块侧仅造四个合成内容私有副本和已交付标记，由不同 UID 的独立夹具 Activity 执行测试。早期广播夹具未返回结果，最终改用 Activity + `ResultReceiver` 通过，不将早期夹具未返回记作模块失败。
+  - Android `ContentResolver` 实测完整状态转换：无 grant 时拒绝 → grant 后可读字段与字节 → 现有 grant 下四项开关各自限制（照片、视频含两种副本、文档、静音仅拒绝旧带声副本）→ 原 grant 下恢复可读 → 显式撤销 grant 后再次拒绝。
+  - 实测结论标记：`crossUidAttachmentReadPolicy=no grant, granted, switched, restored, revoked`、`attachmentReadPolicy=all four switches enforced on delivered URIs`、`INSTRUMENTATION_CODE=-1`。
+  - **自动清理与零内容留存**：测试方法 `finally` 恢复开关设置、撤销精确 URI 授权并删除合成批次；测试后夹具已卸载且 Android 包回读缺席，全程无内容或字段值记录。
+- **Android PM 标志只读对照（第 24 项）**：
+  - 模块 `ALLOW_BACKUP=False`，官方 Claude `ALLOW_BACKUP=True`。
+  - **严格边界**：仅代表安装包清单标志，不能据此推断实际系统备份、迁移、排除规则或接收端存留。
+- **仍存边界与未完成状态**：
+  - 真实 Claude 进程授权复用、视频预览与上传、已经打开的文件描述符（FD）、Claude 内部缓存及服务端副本仍为边界（其中已打开 FD、缓存与服务端副本无法撤回）；总目标未完成。
+
+## 1.9.41 补充核验：官方 Claude 备份规则、设备只读存在性与模块构建门禁（`2026-12-06 10:10 +08:00`）
+
+- **样本与实装核对**：ZTE Android 11 / API 30、官方 Claude `1.261203.19`（`targetSdk37`），实装 base 与归档 SHA-256 `83904058c57f69ae934288274df74674949e3f8b592b930296232993c53c4798` 一致。
+- **官方 Claude 清单与三段备份规则**：
+  - APK 清单 `allowBackup=true`，`fullBackupContent` 对应 `backup_rules.xml`，`dataExtractionRules` 对应 `data_extraction_rules.xml`。
+  - 旧规则（`backup_rules.xml`）、较新云备份与较新设备迁移三段相同，均为 8 条 `include`、无 `exclude`：`sharedpref/app_prefs.xml`、`file/datastores/app_stats.preferences_pb`、`sharedpref/app_stats.xml`、`sharedpref/app_prefs_widget_settings.xml`、`file/datastores/stt.preferences_pb`、`file/datastores/external_links.preferences_pb`、`file/datastores/accessibility.preferences_pb`、`file/datastores/code_diff.preferences_pb`。
+- **Android 11 当下存在性与 `bmgr` 状态（只读、未改设备或应用设置）**：
+  - 当下 `test -f` 只命中 `app_prefs.xml`、`datastores/app_stats.preferences_pb`、`datastores/stt.preferences_pb`，其余五个缺席；**只测存在性，不读值或内容**。
+  - `bmgr enabled` 回读当前 `disabled`；本轮未改设备或其他应用设置。
+- **模块备份标志与构建门禁（gate）**：
+  - 模块 `1.9.41` 实装及成品均为 `allowBackup=false`，公开同源 `v1.9.57` 已核验。
+  - 新增构建 gate 拒绝 `allowBackup=true` 与 `allowBackup` 缺失，现有本机与公开 APK 验证通过；两个负例是模拟 `aapt` 清单输出。
+- **规则语义区分与欠证据边界**：
+  - 区分「系统按显式 `include` 处理」与「实际传输」（参见 [Android 官方规则文档](https://developer.android.com/identity/data/autobackup?hl=zh-cn)）。
+  - 缺少备份集、恢复/跨机、OEM 迁移和后端留存证据；总目标未完成。
