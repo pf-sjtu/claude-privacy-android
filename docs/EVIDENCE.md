@@ -409,3 +409,20 @@ Android ID、SIM/运营商、本地网络接口和系统应用列表的 API 观�
   - 内嵌 HTML 有基础 URL 与无基础 URL 两对对照均输出 `no_request` 与 `111111`，因此**不能证明内嵌 HTML 的 `referrer` 是否清除**；继续保留此前 `1.9.45` 真实 Claude 开关命中策略（`PDF_INLINE_PRIVACY_APPLIED`）的独立事实。
   - **未调用权限实际读取，不证明 Claude 自然命中该响应头分支或生产 CDN 请求头**；保持 26 类目标开放（未完成）。
 - **清理状态**：测试后已完成夹具卸载与缺席回读，临时签名密钥已清理，正式本机模块 `1.9.45` 与 `v1.9.59` 状态及 26 类开放目标均保持不变。
+
+## 1.9.45 补充对照：默认 Chrome 158 普通 ACTION_VIEW、Accept-CH 与 Custom Tabs 能力（`2026-12-06 10:50–10:53 +08:00`）
+
+- **环境与模块一致性**：`2026-12-06 10:50–10:53 +08:00`，ZTE Android 11，默认浏览器为 `com.android.chrome` `158.0.8127.42`。本机正式模块 `1.9.45`（公开同源 [v1.9.59](https://github.com/pf-sjtu/claude-privacy-android/releases/tag/v1.9.59)，APK SHA-256 `be7fcc16635e9b304d16026683b5611eac0eb7bb03f4fbb15245ed14ee2e834a` 保持一致）与浏览器、代理、Claude 配置均无改动，无 APK 改动。
+- **合成受控测法（不访问真实站点或账号，不留原值）**：通过系统普通 `ACTION_VIEW` 新建 Chrome 测试标签页，使用唯一回环端口 ADB reverse 与仅绑定 `127.0.0.1` 的合成接收端。接收端与脚本仅记录字段是否出现及匹配分类，不保存原值，不访问真实站点或账号，公开文档不记录私有路径、端口、真实语言或时区值。
+- **HTTP 首跳与 `Accept-CH` 同源 follow-up 请求头（[Chrome User-Agent Client Hints 文档](https://developer.chrome.com/docs/privacy-security/user-agent-client-hints)）**：
+  - 首跳请求包含 `Accept-Language`（首选带地区）、`User-Agent`、`Sec-CH-UA`、`Sec-CH-UA-Mobile`、`Sec-CH-UA-Platform`。
+  - 站点响应 `Accept-CH` 后，同源 follow-up 额外收到非空 `Sec-CH-UA-Model`、`Sec-CH-UA-Platform-Version`、`Sec-CH-UA-Full-Version-List`；`Arch`/`Bitness` 仍未收到。
+  - 两次请求均无 `Cookie`、`Authorization`、`Referer`、`X-Requested-With`。
+  - **边界**：单一无历史测试 origin 的无痕/空 Cookie 观察，不能推断真实站点的 Cookie 携带情况。
+- **合成网页 JS 环境暴露（仅记分类，不留原值）**：
+  - 合成网页 JS `Intl` 与手机时区一致、与不同的模块设置不一致；
+  - `userAgentData` 与 `navigator.language` 均可用，均不保留原值。
+- **`PackageManager` Custom Tabs 服务能力查询（[AndroidX CustomTabsService 文档](https://developer.android.com/reference/androidx/browser/customtabs/CustomTabsService)）**：
+  - 查询 `com.android.chrome` 普通服务与 AndroidX 精确 `EphemeralBrowsing` 类别均匹配 `CustomTabsConnectionService`。
+  - **严格边界**：仅说明声明能力，不证明会话隔离、自然 Claude 链接行为或 OAuth 流程；继续保留先前 `1.9.35` Claude 帮助页交接测试边界。
+- **收尾清理与总目标状态**：ADB reverse 转发已撤销且复查为空，合成测试标签页已精确关闭，单条合成访问历史未确认删除；未改动浏览器、代理或 Claude 配置，无 APK 改动，总目标仍未完成。
