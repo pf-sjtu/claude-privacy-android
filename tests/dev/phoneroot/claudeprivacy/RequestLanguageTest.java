@@ -27,6 +27,8 @@ public final class RequestLanguageTest {
         check(!GuardSettings.defaultEnabled(GuardSettings.CONVERSATION_LANGUAGE));
         check(!GuardSettings.defaultEnabled(GuardSettings.BROWSER_LANGUAGE));
         check(GuardSettings.isPublishedKey(GuardSettings.BROWSER_LANGUAGE));
+        check(GuardSettings.isPublishedKey(GuardSettings.BROWSER_EPHEMERAL));
+        check(!GuardSettings.defaultEnabled(GuardSettings.BROWSER_EPHEMERAL));
         check(BrowserLanguage.matches("https", "support.claude.com", "", null, null));
         check(BrowserLanguage.matches("https", "SUPPORT.ANTHROPIC.COM:443", "/", null, null));
         check(BrowserLanguage.matches("https", "privacy.claude.com", "/articles/10023580", null, null));

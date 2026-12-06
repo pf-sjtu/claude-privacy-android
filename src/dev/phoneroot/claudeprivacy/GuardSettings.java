@@ -48,11 +48,12 @@ final class GuardSettings {
     static final String STARTUP_LANGUAGE = "startup_language";
     static final String CONVERSATION_LANGUAGE = "conversation_language";
     static final String BROWSER_LANGUAGE = "browser_language";
+    static final String BROWSER_EPHEMERAL = "browser_ephemeral";
     static final String PDF_VIEWER_PRIVACY = "pdf_viewer_privacy";
     private static final String[] PUBLISHED_KEYS = {
         DATADOG, SENTRY, SEGMENT, FIRST_PARTY, FIREBASE_INSTALL, FIREBASE_PUSH, PUSH_BINDING,
         DEVICE_APP_SEARCH, DEVICE_APP_USAGE, CALENDAR_TIME_ZONE, WEB_TIME_ZONE, WIDGET_ENVIRONMENT,
-        STARTUP_LANGUAGE, CONVERSATION_LANGUAGE, BROWSER_LANGUAGE, PDF_VIEWER_PRIVACY,
+        STARTUP_LANGUAGE, CONVERSATION_LANGUAGE, BROWSER_LANGUAGE, BROWSER_EPHEMERAL, PDF_VIEWER_PRIVACY,
         DEVICE_STATUS_BATTERY, DEVICE_STATUS_DEVICE, DEVICE_STATUS_MEMORY,
         DEVICE_STATUS_STORAGE, DEVICE_STATUS_THERMAL,
         DEVICE_SETTINGS_APPS, DEVICE_SETTINGS_POWER, DEVICE_SETTINGS_DATA,
@@ -79,7 +80,7 @@ final class GuardSettings {
                 && !FIREBASE.equals(key) && !FIREBASE_INSTALL.equals(key) && !FIREBASE_PUSH.equals(key)
                 && !PUSH_BINDING.equals(key) && !CALENDAR_TIME_ZONE.equals(key) && !WEB_TIME_ZONE.equals(key)
                 && !WIDGET_ENVIRONMENT.equals(key) && !STARTUP_LANGUAGE.equals(key)
-                && !CONVERSATION_LANGUAGE.equals(key) && !BROWSER_LANGUAGE.equals(key);
+                && !CONVERSATION_LANGUAGE.equals(key) && !BROWSER_LANGUAGE.equals(key) && !BROWSER_EPHEMERAL.equals(key);
     }
 
     static boolean isPublishedKey(String key) {

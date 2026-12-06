@@ -81,6 +81,9 @@ public final class PrivacyLog implements AutoCloseable {
         CONVERSATION_LANGUAGE_APPLIED("已简化会话请求的语言头", "协议编码"),
         CONVERSATION_LANGUAGE_UNAVAILABLE("会话请求的语言头未能简化", "协议编码"),
         BROWSER_LANGUAGE_SETTING("调整帮助页的语言隐私", "本机设置"),
+        BROWSER_EPHEMERAL_SETTING("调整帮助页的临时会话", "本机设置"),
+        BROWSER_EPHEMERAL_REQUESTED("已请求临时会话打开帮助页", "打开帮助页"),
+        BROWSER_EPHEMERAL_UNAVAILABLE("帮助页使用原有浏览方式", "打开帮助页"),
         BROWSER_LANGUAGE_APPLIED("已去掉自动附加的语言偏好", "打开帮助页"),
         CALENDAR_TIME_SETTING("调整本机日历时区转换", "本机设置"),
         CALENDAR_TIME_READ("日历搜索结果已按所选时区显示", "工具结果"),
@@ -317,7 +320,8 @@ public final class PrivacyLog implements AutoCloseable {
                 || kind == Kind.WIDGET_ENVIRONMENT_APPLIED || kind == Kind.STARTUP_LANGUAGE_SETTING
                 || kind == Kind.STARTUP_LANGUAGE_APPLIED || kind == Kind.CONVERSATION_LANGUAGE_SETTING
                 || kind == Kind.CONVERSATION_LANGUAGE_APPLIED
-                || kind == Kind.BROWSER_LANGUAGE_SETTING || kind == Kind.BROWSER_LANGUAGE_APPLIED) return Status.INFO;
+                || kind == Kind.BROWSER_LANGUAGE_SETTING || kind == Kind.BROWSER_LANGUAGE_APPLIED
+                || kind == Kind.BROWSER_EPHEMERAL_SETTING || kind == Kind.BROWSER_EPHEMERAL_REQUESTED) return Status.INFO;
         if (kind == Kind.CALENDAR_TIME_READ || kind == Kind.CALENDAR_TIME_INPUT
                 || kind == Kind.CALENDAR_TIME_WRITE || kind == Kind.CALENDAR_TIME_SETTING) return Status.INFO;
         if (result == Outcome.OBSERVED
@@ -379,6 +383,8 @@ public final class PrivacyLog implements AutoCloseable {
         if (kind == Kind.WIDGET_ENVIRONMENT_APPLIED) return "小组件参数已使用统一语言、字号和单位。";
         if (kind == Kind.STARTUP_LANGUAGE_APPLIED) return "交给编码器的启动请求语言头只保留首选语言及明确的文字体系。";
         if (kind == Kind.CONVERSATION_LANGUAGE_APPLIED) return "交给编码器的会话请求语言头只保留首选语言及明确的文字体系。";
+        if (kind == Kind.BROWSER_EPHEMERAL_REQUESTED) return "已请求由支持的浏览器在临时会话打开帮助页。";
+        if (kind == Kind.BROWSER_EPHEMERAL_UNAVAILABLE) return "这次交接沿用应用原有的浏览方式。";
         if (kind == Kind.BROWSER_LANGUAGE_APPLIED) return "Claude 打开帮助页时已去掉自动附加的语言。浏览器可继续使用自己的设置。";
         if (kind == Kind.CALENDAR_TIME_READ) return "已转换定时事件的显示，事件原时刻保持。";
         if (kind == Kind.CALENDAR_TIME_INPUT) return "新建单次事件的当地时间已换算成带偏移的时刻。";

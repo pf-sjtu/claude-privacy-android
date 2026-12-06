@@ -557,6 +557,10 @@ public final class PrivacyActivity extends Activity {
                 "去掉 Claude 自动附给浏览器的语言偏好。浏览器仍可使用自己的语言设置。",
                 GuardSettings.get(this, GuardSettings.BROWSER_LANGUAGE),
                 value -> changeSetting(GuardSettings.BROWSER_LANGUAGE, Kind.BROWSER_LANGUAGE_SETTING, value));
+        addToggle(diag, "帮助页使用临时浏览会话",
+                "支持的浏览器可隔离帮助页的 Cookie。浏览器仍会使用自己的语言、时区和设备设置。",
+                GuardSettings.get(this, GuardSettings.BROWSER_EPHEMERAL),
+                value -> changeSetting(GuardSettings.BROWSER_EPHEMERAL, Kind.BROWSER_EPHEMERAL_SETTING, value));
         addToggle(diag, "保护 PDF 预览的网页隐私", "隐藏已识别的预览页来源，通过本地网页响应加载时还限制定位、相机、麦克风和动作传感器。外部脚本仍可能联网。",
                 GuardSettings.get(this, GuardSettings.PDF_VIEWER_PRIVACY),
                 value -> changeSetting(GuardSettings.PDF_VIEWER_PRIVACY, Kind.PDF_VIEWER_PRIVACY_SETTING, value));
