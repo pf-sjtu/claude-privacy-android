@@ -63,13 +63,16 @@ public final class PrivatePickerActivity extends Activity {
             return;
         }
         ArrayList<Uri> prepared = checking ? new ArrayList<>() : PreparedAttachments.read(this);
-        if (matchesRequest(prepared)) {
+        String pendingProblem = prepared.isEmpty() ? null : handoffProblem(prepared);
+        if (!prepared.isEmpty() && pendingProblem == null) {
             render("已准备 " + prepared.size() + " 个附件", "将本机处理后的副本加入当前对话。",
                     false, "添加已准备附件", () -> addPrepared(prepared), "选择其他文件", this::showSources);
             return;
         }
         if (state != null && state.getBoolean("working")) {
             showSources("应用恢复时未保留处理中的文件，请重新选择。");
+        } else if (pendingProblem != null) {
+            showSources(pendingProblem);
         } else showSources();
     }
 
@@ -86,24 +89,32 @@ public final class PrivatePickerActivity extends Activity {
                 false, "处理并暂存", () -> begin(attachments), null, null);
     }
 
-    private boolean matchesRequest(ArrayList<Uri> attachments) {
+    private String handoffProblem(ArrayList<Uri> attachments) {
         boolean multiple = getIntent().getBooleanExtra(Intent.EXTRA_ALLOW_MULTIPLE, false);
-        if (attachments.isEmpty() || (!multiple && attachments.size() > 1)) return false;
+        if (!multiple && attachments.size() > 1) {
+            return "当前 Claude 入口一次只接收一个文件，已准备的附件仍在暂存区。";
+        }
         String accepted = getIntent().getType();
         String[] alternatives = getIntent().getStringArrayExtra(Intent.EXTRA_MIME_TYPES);
         for (Uri uri : attachments) {
             String type = getContentResolver().getType(uri);
-            if (!allowsHandoff(uri, type)) return false;
-            if (accepted != null && !ClipDescription.compareMimeTypes(type, accepted)) return false;
-            if (alternatives != null && alternatives.length > 0) {
-                boolean match = false;
-                for (String alternative : alternatives) {
-                    if (alternative != null && ClipDescription.compareMimeTypes(type, alternative)) match = true;
-                }
-                if (!match) return false;
+            if (!allowsHandoff(uri, type)) {
+                return "当前隐私设置限制了这批暂存附件。你可以检查附件开关，或重新处理后再添加。";
+            }
+            if ((accepted != null && !ClipDescription.compareMimeTypes(type, accepted))
+                    || !matchesAnyMime(type, alternatives)) {
+                return "当前 Claude 入口不接收这批暂存附件的格式，副本仍在暂存区。";
             }
         }
-        return true;
+        return null;
+    }
+
+    private static boolean matchesAnyMime(String type, String[] alternatives) {
+        if (alternatives == null || alternatives.length == 0) return true;
+        for (String alternative : alternatives) {
+            if (alternative != null && ClipDescription.compareMimeTypes(type, alternative)) return true;
+        }
+        return false;
     }
 
     private boolean allowsHandoff(Uri uri, String type) {
@@ -111,7 +122,8 @@ public final class PrivatePickerActivity extends Activity {
     }
 
     private void addPrepared(ArrayList<Uri> prepared) {
-        if (matchesRequest(prepared) && PreparedAttachments.claimForDelivery(this, prepared)) {
+        if (!prepared.isEmpty() && handoffProblem(prepared) == null
+                && PreparedAttachments.claimForDelivery(this, prepared)) {
             deliver(prepared);
             return;
         }

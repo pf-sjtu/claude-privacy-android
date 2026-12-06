@@ -8,6 +8,7 @@ import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.StringJoiner;
 
 final class PreparedAttachments {
     private static final String BATCH = "batch";
@@ -16,10 +17,10 @@ final class PreparedAttachments {
 
     static synchronized ArrayList<Uri> read(Context context) {
         ArrayList<Uri> files = new ArrayList<>();
-        String stored = settings(context).getString(BATCH, "");
+        String stored = settings(context).getString(BATCH, "").trim();
         if (stored.isEmpty()) return files;
         for (String row : stored.split("\n")) {
-            Uri uri = Uri.parse(row);
+            Uri uri = Uri.parse(row.trim());
             try {
                 AttachmentProvider.resolve(context, uri);
             } catch (IOException missing) {
@@ -33,10 +34,10 @@ final class PreparedAttachments {
     static synchronized void stage(Context context, ArrayList<Uri> files) throws IOException {
         SharedPreferences settings = settings(context);
         ArrayList<Uri> previous = read(context);
-        StringBuilder value = new StringBuilder();
+        StringJoiner value = new StringJoiner("\n");
         for (Uri uri : files) {
             AttachmentProvider.resolve(context, uri);
-            value.append(uri).append('\n');
+            value.add(uri.toString());
         }
         if (!settings.edit().putString(BATCH, value.toString()).commit()) {
             throw new IOException("Could not save prepared attachments");
