@@ -51,8 +51,28 @@ public final class VerifiedNetworkTest {
                 "pdfproxy.local", -1, null, "/viewer.html", true)));
         check(VerifiedNetwork.pdfPreviewKind("http", "GET", "pdfproxy.local", 80, null, "/viewer.html", false) == null);
         check(VerifiedNetwork.pdfPreviewKind("http", "GET", "pdfproxy.local", 80, null, "/document.pdf", true) == null);
+        java.util.Map<String, String> existing = new java.util.HashMap<>();
+        existing.put("referrer-policy", "unsafe-url");
+        existing.put("permissions-policy", "autoplay=()");
+        existing.put("Cache-Control", "no-store");
+        java.util.Map<String, String> protectedHeaders = VerifiedNetwork.pdfPrivacyHeaders(existing);
+        check("no-referrer".equals(protectedHeaders.get("Referrer-Policy")));
+        check("unsafe-url".equals(existing.get("referrer-policy")));
+        check("no-store".equals(protectedHeaders.get("Cache-Control")));
+        check(protectedHeaders.get("Permissions-Policy").startsWith("autoplay=(), "));
+        check(protectedHeaders.get("Permissions-Policy").contains("geolocation=(), camera=(), microphone=()"));
+        check("no-referrer".equals(VerifiedNetwork.pdfPrivacyHeaders(null).get("referrer-policy")));
+        check(GuardSettings.isPublishedKey(GuardSettings.PDF_VIEWER_PRIVACY));
+        check(GuardSettings.defaultEnabled(GuardSettings.PDF_VIEWER_PRIVACY));
         String pdfScript = "/npm/pdfjs-dist@3.11.174/build/pdf.min.js";
         String pdfWorker = "/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js";
+        String inline = "<html><head><script src=\"https://cdn.jsdelivr.net" + pdfScript
+                + "\"></script></head><body>_claude_bridge pdfjsLib.getDocument( "
+                + "https://cdn.jsdelivr.net" + pdfWorker + "</body></html>";
+        check(VerifiedNetwork.protectInlinePdf(inline).contains("<head><meta name=\"referrer\" content=\"no-referrer\">"));
+        String nonPreview = inline.replace("_claude_bridge", "other");
+        check(VerifiedNetwork.protectInlinePdf(nonPreview).equals(nonPreview));
+
         check("PDF_SCRIPT_REQUEST".equals(VerifiedNetwork.pdfPreviewKind("https", "GET",
                 "cdn.jsdelivr.net", -1, null, pdfScript, false)));
         check("PDF_SCRIPT_RESPONSE".equals(VerifiedNetwork.pdfPreviewKind("https", "GET",

@@ -18,6 +18,8 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.Locale;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 import java.util.regex.Pattern;
 
 import de.robv.android.xposed.XC_MethodHook;
@@ -100,6 +102,7 @@ final class VerifiedNetwork {
         guard.safeHook(Point.REQUESTS, () -> hookChain(loader, guard));
         guard.safeHook(Point.SEGMENT_WEB, () -> hookSegmentWeb(loader, guard));
         guard.safeHook(Point.PDF_PREVIEW, () -> hookPdfPreview(loader, guard));
+        guard.safeHook(Point.PDF_PREVIEW_INLINE, () -> hookInlinePdfPreview(guard));
         guard.safeHook(Point.USER_TIME_ZONE, () -> hookUserTimeZone(loader, guard));
         guard.safeHook(Point.CHAT_TIME_ZONE, () -> hookChatTimeZone(loader, guard));
         guard.safeHook(Point.APP_TIME_ZONE_SOURCE, () -> hookAppTimeZone(loader, guard));
@@ -265,6 +268,18 @@ final class VerifiedNetwork {
         return null;
     }
 
+    static Map<String, String> pdfPrivacyHeaders(Map<String, String> original) {
+        Map<String, String> headers = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        if (original != null) headers.putAll(original);
+        headers.remove("Referrer-Policy");
+        headers.put("Referrer-Policy", "no-referrer");
+        String previous = headers.remove("Permissions-Policy");
+        String denied = "geolocation=(), camera=(), microphone=(), accelerometer=(), gyroscope=(), magnetometer=()";
+        headers.put("Permissions-Policy", previous == null || previous.trim().isEmpty()
+                ? denied : previous + ", " + denied);
+        return headers;
+    }
+
     private static void hookPdfPreview(ClassLoader loader, GuardEntry guard) {
         XposedHelpers.findAndHookMethod("h29.bk", loader, "shouldInterceptRequest",
                 WebView.class, WebResourceRequest.class, new XC_MethodHook() {
@@ -277,7 +292,55 @@ final class VerifiedNetwork {
                         String kind = pdfPreviewKind(url.getScheme(), request.getMethod(), url.getHost(),
                                 url.getPort(), url.getEncodedUserInfo(), url.getEncodedPath(),
                                 param.getResult() instanceof WebResourceResponse);
-                        if (kind != null) guard.observe(kind);
+                        if (kind == null) return;
+                        guard.observe(kind);
+                        if (!"PDF_VIEWER_RESPONSE".equals(kind) || !request.isForMainFrame()
+                                || !guard.enabled(GuardSettings.PDF_VIEWER_PRIVACY)) return;
+                        WebResourceResponse response = (WebResourceResponse) param.getResult();
+                        if (!"text/html".equalsIgnoreCase(response.getMimeType())) return;
+                        try {
+                            response.setResponseHeaders(pdfPrivacyHeaders(response.getResponseHeaders()));
+                            guard.observe("PDF_VIEWER_PRIVACY_APPLIED");
+                        } catch (IllegalStateException immutableResponse) {
+                            guard.observe("PDF_VIEWER_PRIVACY_UNAVAILABLE");
+                        }
+                    }
+                });
+    }
+
+    static String protectInlinePdf(String html) {
+        int head = html.indexOf("<head>");
+        if (head < 0 || !html.contains("_claude_bridge") || !html.contains("pdfjsLib.getDocument(")
+                || !html.contains("cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js")
+                || !html.contains("cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js")) return html;
+        int insertion = head + "<head>".length();
+        return html.substring(0, insertion) + "<meta name=\"referrer\" content=\"no-referrer\">"
+                + html.substring(insertion);
+    }
+
+    private static void hookInlinePdfPreview(GuardEntry guard) {
+        XposedHelpers.findAndHookMethod(WebView.class, "loadDataWithBaseURL", String.class, String.class,
+                String.class, String.class, String.class, new XC_MethodHook() {
+                    @Override protected void beforeHookedMethod(MethodHookParam param) {
+                        if (param.args[0] != null || param.args[4] != null || !"text/html".equals(param.args[2])
+                                || !(param.args[1] instanceof String)) return;
+                        String html = (String) param.args[1];
+                        if (!guard.enabled(GuardSettings.PDF_VIEWER_PRIVACY)) return;
+                        String protectedHtml = protectInlinePdf(html);
+                        if (protectedHtml == html) return;
+                        for (StackTraceElement caller : new Throwable().getStackTrace()) {
+                            if ("h29.c3".equals(caller.getClassName())) {
+                                param.args[1] = protectedHtml;
+                                param.setObjectExtra("claudeprivacy.inline_pdf", Boolean.TRUE);
+                                return;
+                            }
+                        }
+                    }
+
+                    @Override protected void afterHookedMethod(MethodHookParam param) {
+                        if (!param.hasThrowable() && Boolean.TRUE.equals(param.getObjectExtra("claudeprivacy.inline_pdf"))) {
+                            guard.observe("PDF_INLINE_PRIVACY_APPLIED");
+                        }
                     }
                 });
     }

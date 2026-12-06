@@ -155,6 +155,10 @@ public final class PrivacyLog implements AutoCloseable {
         FP_EVENT_UNKNOWN("第一方批次 · 事件类型未归类", "第一方批次字段"),
         SEGMENT_REQUEST("Segment 批量事件", "请求提交"),
         SEGMENT_WEB_REQUEST("内嵌网页的使用统计", "网页请求"),
+        PDF_VIEWER_PRIVACY_SETTING("调整 PDF 预览隐私", "本机设置"),
+        PDF_INLINE_PRIVACY_APPLIED("PDF 内嵌预览已隐藏网页来源", "应用内 HTML"),
+        PDF_VIEWER_PRIVACY_APPLIED("PDF 预览已加网页隐私策略", "应用内响应"),
+        PDF_VIEWER_PRIVACY_UNAVAILABLE("PDF 预览未能加网页隐私策略", "应用内响应"),
         PDF_VIEWER_RESPONSE("打开 PDF 预览页", "应用内响应"),
         PDF_SCRIPT_RESPONSE("PDF 预览脚本由应用提供响应", "应用内响应"),
         PDF_SCRIPT_REQUEST("PDF 预览请求 jsDelivr 脚本", "网页请求"),
@@ -317,7 +321,8 @@ public final class PrivacyLog implements AutoCloseable {
         if (kind == Kind.CALENDAR_TIME_READ || kind == Kind.CALENDAR_TIME_INPUT
                 || kind == Kind.CALENDAR_TIME_WRITE || kind == Kind.CALENDAR_TIME_SETTING) return Status.INFO;
         if (result == Outcome.OBSERVED
-                && (kind == Kind.PDF_VIEWER_RESPONSE || kind.name().endsWith("_APPS_OMITTED")
+                && (kind == Kind.PDF_VIEWER_RESPONSE || kind == Kind.PDF_VIEWER_PRIVACY_APPLIED
+                    || kind == Kind.PDF_VIEWER_PRIVACY_SETTING || kind == Kind.PDF_INLINE_PRIVACY_APPLIED || kind.name().endsWith("_APPS_OMITTED")
                     || kind.name().endsWith("_APPS_EMPTY_ARRAY"))) return Status.INFO;
         if (result == Outcome.BLOCKED || ((kind == Kind.PHOTO || kind == Kind.VIDEO
                 || kind == Kind.VIDEO_MUTED || kind == Kind.DOCUMENT)
@@ -409,6 +414,9 @@ public final class PrivacyLog implements AutoCloseable {
         }
         if (kind == Kind.SEGMENT_WEB_REQUEST) return result == Outcome.BLOCKED
                 ? "模块已在本机拒绝这次网页请求。" : "网页尝试连接已知统计入口，送达情况未知。";
+        if (kind == Kind.PDF_INLINE_PRIVACY_APPLIED) return "已在内嵌预览页声明不发送网页来源。外部脚本仍可能联网。";
+        if (kind == Kind.PDF_VIEWER_PRIVACY_APPLIED) return "已给预览页加上隐藏来源及限制网页设备权限的响应头。脚本下载仍可能联网。";
+        if (kind == Kind.PDF_VIEWER_PRIVACY_UNAVAILABLE) return "模块没有改动这次预览响应。";
         if (kind == Kind.PDF_VIEWER_RESPONSE) return "预览页由 Claude 的网页组件直接提供响应。";
         if (kind == Kind.PDF_SCRIPT_RESPONSE) return "应用为已知 PDF 脚本提供了响应，脚本来源和网络状态未验证。";
         if (kind == Kind.PDF_SCRIPT_REQUEST) return "该脚本请求交由网页组件继续处理，可能使用缓存，是否外连仍待核验。";
