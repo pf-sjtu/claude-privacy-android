@@ -364,3 +364,16 @@ Android ID、SIM/运营商、本地网络接口和系统应用列表的 API 观�
   - 其余文件入口、视频静音端到端、真实用户文件及服务端留存均未验证；保持目标未完成。
 
 - GitHub Actions 第 37 次运行自动发布 [v1.9.58](https://github.com/pf-sjtu/claude-privacy-android/releases/tag/v1.9.58)，标签指向 99fbd2bc52d858513cf642860ec865c789df9f4f。公开下载包 SHA-256 为 72d89ec4afaf0f64648584ec6e01ac628a4b4344eb14634fc72c3ab6426511fa，与随包校验一致；独立核验固定公开签名、图标、仅 Claude 作用域与关闭 Android 备份。ZTE 使用独立签名的本机 1.9.43，冷启动回读 48 个观察点。
+
+## 1.9.43 同机复测：Android CalendarProvider 合成事件写入与回读（`2026-12-06 10:28 +08:00`）
+
+- **测试环境与未改动基线**：ZTE Android 11 / API 30、官方 Claude `1.261203.19`，本机模块 `1.9.43`（公开同源 `v1.9.58`，APK SHA-256 `2870ba914660801c77a013778f7222002091093dde65ce7436465508cd8b8bcb`）未替换。系统 `CalendarProvider` 为 `com.android.providers.calendar` `11.0.000.000.2102241025`（authority `com.android.calendar`，参考 [Android CalendarContract 文档](https://developer.android.com/reference/android/provider/CalendarContract)）。Claude 的 `READ_CALENDAR` 与 `WRITE_CALENDAR` 均仍保持 `ignore`；手机未改全局时区、未增权限、未替换模块。
+- **隔离测试方法与合成本地日历**：系统接口测试通过 ADB root `content` 命令操作唯一合成本地 `LOCAL` 日历（`visible=0`、`sync_events=0`、`caller_is_syncadapter=true`），仅对精确测试行读写，**不读写真实日历，不混同真实 Claude 工具调用**，不记录私有路径、动态测试账户或真实数据。
+- **三组合成单次定时事件写入与精确回读**：向上述合成本地日历写入三组合成单次定时事件，并精确回读 `dtstart`/`dtend` UTC 毫秒、`eventTimezone` IANA 与 `allDay=0`：
+  - `winter=stored_and_read_back`（复用 `1.9.30` 探针对应冬令时参数值）；
+  - `summer_cross_date_utc=stored_and_read_back`（纽约夏令时跨日）；
+  - `explicit_offset=stored_and_read_back`（`+08` 显式偏移等价 UTC）。
+- **定点清理与无残留验证**：测后完成 `synthetic_calendar_cleanup=True`，定点删除三组测试事件与合成日历并查询确认无残留。
+- **严格独立边界与未证实环节**：
+  - 本轮验证与 `1.9.30` 应用内解析到 `ContentValues` 的证据**各自独立**；本轮从系统写入接口开始，不是同一次导出或自然语言对话。
+  - **不声称 Claude 实际落库、真实系统日历权限交互、远程日历连接器或 26 类目标完成**。
