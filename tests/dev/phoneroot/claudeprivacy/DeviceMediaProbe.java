@@ -3,6 +3,7 @@ package dev.phoneroot.claudeprivacy;
 import android.app.Activity;
 import android.app.Instrumentation;
 import android.content.ContentProvider;
+import android.content.Intent;
 import android.content.ContentResolver;
 import android.content.Context;
 import android.content.ContextWrapper;
@@ -13,6 +14,9 @@ import android.media.MediaExtractor;
 import android.media.MediaFormat;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.ResultReceiver;
 import android.os.ParcelFileDescriptor;
 import android.os.SystemClock;
 
@@ -25,6 +29,8 @@ import java.nio.file.Files;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 /** Device-only instrumentation using bundled synthetic fixtures. */
 public final class DeviceMediaProbe extends Instrumentation {
@@ -135,6 +141,7 @@ public final class DeviceMediaProbe extends Instrumentation {
         boolean[] saved = new boolean[keys.length];
         java.lang.reflect.Method set = null;
         boolean passed = false;
+        Uri[] uris = new Uri[names.length];
         try {
             Class<?> settings = target.getClassLoader().loadClass("dev.phoneroot.claudeprivacy.GuardSettings");
             java.lang.reflect.Method get = settings.getDeclaredMethod("get", Context.class, String.class);
@@ -147,7 +154,6 @@ public final class DeviceMediaProbe extends Instrumentation {
             Class<?> provider = target.getClassLoader().loadClass("dev.phoneroot.claudeprivacy.AttachmentProvider");
             java.lang.reflect.Method mark = provider.getDeclaredMethod("markDelivered", Context.class, java.util.List.class);
             mark.setAccessible(true);
-            Uri[] uris = new Uri[names.length];
             for (int i = 0; i < uris.length; i++) {
                 uris[i] = Uri.parse("content://dev.phoneroot.claudeprivacy.media/" + id + "/" + names[i]);
             }
@@ -156,20 +162,32 @@ public final class DeviceMediaProbe extends Instrumentation {
                 if (!(boolean) set.invoke(null, target, keys[i], i != 3)) throw new IOException("Fixture setting failed");
             }
             checkAttachmentReads(target.getContentResolver(), uris, true, true, true, true);
+            checkGrantedAttachmentReads(target, uris, false, false, false, false);
+            for (Uri uri : uris) {
+                target.grantUriPermission("dev.phoneroot.claudeprivacy.test", uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            }
+            checkGrantedAttachmentReads(target, uris, true, true, true, true);
             int[][] denied = {{0}, {1, 2}, {3}, {1}};
             for (int i = 0; i < keys.length; i++) {
                 boolean[] expected = {true, true, true, true};
                 for (int index : denied[i]) expected[index] = false;
                 if (!(boolean) set.invoke(null, target, keys[i], i == 3)) throw new IOException("Fixture setting failed");
                 checkAttachmentReads(target.getContentResolver(), uris, expected);
+                checkGrantedAttachmentReads(target, uris, expected);
                 if (!(boolean) set.invoke(null, target, keys[i], i != 3)) throw new IOException("Fixture reset failed");
-                checkAttachmentReads(target.getContentResolver(), uris, true, true, true, true);
+                checkGrantedAttachmentReads(target, uris, true, true, true, true);
             }
+            for (Uri uri : uris) target.revokeUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            checkGrantedAttachmentReads(target, uris, false, false, false, false);
+            result.putString("crossUidAttachmentReadPolicy", "no grant, granted, switched, restored, revoked");
             result.putString("attachmentReadPolicy", "all four switches enforced on delivered URIs");
             passed = true;
         } catch (Exception failure) {
             result.putString("attachmentReadFailure", failure.getClass().getSimpleName() + ": " + failure.getMessage());
         } finally {
+            for (Uri uri : uris) {
+                if (uri != null) target.revokeUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            }
             if (set != null) {
                 for (int i = 0; i < keys.length; i++) {
                     try {
@@ -186,20 +204,45 @@ public final class DeviceMediaProbe extends Instrumentation {
         }
     }
 
-    private static void checkAttachmentReads(ContentResolver resolver, Uri[] uris, boolean... expected)
+    private static void checkGrantedAttachmentReads(Context target, Uri[] uris, boolean... expected)
+            throws Exception {
+        CountDownLatch response = new CountDownLatch(1);
+        int[] result = {0};
+        Intent request = new Intent("dev.phoneroot.claudeprivacy.test.CHECK_ATTACHMENT");
+        request.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        request.setClassName("dev.phoneroot.claudeprivacy.test", AttachmentGrantReceiver.class.getName());
+        request.putExtra("uris", uris);
+        request.putExtra("expected", expected);
+        request.putExtra("sourceUid", android.os.Process.myUid());
+        request.putExtra("reply", new ResultReceiver(new Handler(Looper.getMainLooper())) {
+            @Override protected void onReceiveResult(int code, Bundle data) {
+                result[0] = code;
+                response.countDown();
+            }
+        });
+        target.startActivity(request);
+        if (!response.await(8, TimeUnit.SECONDS) || result[0] != Activity.RESULT_OK) {
+            throw new IOException("Cross-UID attachment check failed with result " + result[0]);
+        }
+    }
+
+    static void checkAttachmentReads(ContentResolver resolver, Uri[] uris, boolean... expected)
             throws IOException {
         for (int i = 0; i < uris.length; i++) {
             boolean readable;
             try (InputStream stream = resolver.openInputStream(uris[i])) {
                 readable = stream != null && stream.read() == 42;
-            } catch (FileNotFoundException denied) {
+            } catch (FileNotFoundException | SecurityException denied) {
                 readable = false;
             }
+            boolean metadata;
             try (android.database.Cursor row = resolver.query(uris[i], null, null, null, null)) {
-                boolean metadata = row != null && row.moveToFirst();
-                if (readable != expected[i] || metadata != expected[i]) {
-                    throw new IOException("Delivered attachment policy mismatch at fixture index " + i);
-                }
+                metadata = row != null && row.moveToFirst();
+            } catch (SecurityException denied) {
+                metadata = false;
+            }
+            if (readable != expected[i] || metadata != expected[i]) {
+                throw new IOException("Delivered attachment policy mismatch at fixture index " + i);
             }
         }
     }

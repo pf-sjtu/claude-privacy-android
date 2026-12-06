@@ -11,6 +11,8 @@
                 <data android:mimeType="application/pdf"/>
             </intent-filter>
         </activity>
+        <activity android:name="dev.phoneroot.claudeprivacy.AttachmentGrantReceiver"
+            android:exported="true"/>
         <provider android:name="dev.phoneroot.claudeprivacy.FixtureDocumentsProvider"
             android:authorities="dev.phoneroot.claudeprivacy.test.documents"
             android:permission="android.permission.MANAGE_DOCUMENTS"
