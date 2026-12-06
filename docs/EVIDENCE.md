@@ -377,3 +377,22 @@ Android ID、SIM/运营商、本地网络接口和系统应用列表的 API 观�
 - **严格独立边界与未证实环节**：
   - 本轮验证与 `1.9.30` 应用内解析到 `ContentValues` 的证据**各自独立**；本轮从系统写入接口开始，不是同一次导出或自然语言对话。
   - **不声称 Claude 实际落库、真实系统日历权限交互、远程日历连接器或 26 类目标完成**。
+
+## 1.9.45 实测：PDF 预览网页隐私保护与冷启动开关对照（`2026-12-06 10:30–10:42 +08:00`）
+
+- **版本、环境与构建核对**：ZTE Android 11、Claude Play `1.261203.19`（base APK SHA-256 `83904058c57f69ae934288274df74674949e3f8b592b930296232993c53c4798`），本机模块 `1.9.45`（`versionCode 55`，已回装且 APK SHA-256 `be7fcc16635e9b304d16026683b5611eac0eb7bb03f4fbb15245ed14ee2e834a` 匹配，49 个观察点已安装）。主机测试与签名、图标、仅 Claude 作用域、禁备份检查均通过。公开同源版本为 [v1.9.59](https://github.com/pf-sjtu/claude-privacy-android/releases/tag/v1.9.59)。
+- **独立开关与实装两条分支**：
+  - 新增独立**默认开启**开关「保护 PDF 预览的网页隐私」，**仅核验版本 `1.261203.19` 主进程**。
+  - 实装 `classes5.dex` `h29.c3` 分支一（`loadUrl(http://pdfproxy.local/viewer.html)`）：对精确主文档 HTML 响应及现有 `h29.bk` 回调补充 `Referrer-Policy: no-referrer` 和禁止 `geolocation`/`camera`/`microphone`/三动作传感器的 `Permissions-Policy`（保留其他响应头）。**该分支仅主机正反检查通过，真机自然预览未出现此响应**。
+  - 实装 `classes5.dex` `h29.c3` 分支二（`loadDataWithBaseURL(null, HTML, text/html, UTF-8, null)`）：在准确 PDF.js / 桥接 / 调用来源匹配时插入 `meta referrer=no-referrer`。
+- **真机对照结果（仅用合成 PDF、未发送附件、未读真实数据）**：
+  - `1.9.44` 初次合成预览仅观察到脚本事件（`PDF_SCRIPT_REQUEST`），**不能宣称响应头生效**。
+  - `1.9.45` 开启组（`2026-12-06 10:39:34 +08:00`）：一页原生预览，日志记录 `PDF_INLINE_PRIVACY_APPLIED OBSERVED 1` 与 `PDF_SCRIPT_REQUEST OBSERVED 1`。
+  - 关闭开关后同页可能复用（无事件，未作为对照）。
+  - 用新合成 PDF 冷启动的关闭组（`2026-12-06 10:41:48 +08:00`）：一页原生预览，仅记录 `PDF_SCRIPT_REQUEST OBSERVED 1`，无策略应用（`PDF_INLINE_PRIVACY_APPLIED` 未出现）。
+- **恢复、清理与严格未证实边界**：
+  - 本机已恢复开启「保护 PDF 预览的网页隐私」，三个已登记的合成副本/标记和夹具已完成定点清理；全程没有发送附件、未读真实数据，不记录私有路径。
+  - **仅证明把策略交给实际预览 WebView**：未抓线上 `Referer`，未证明外网通信、传感器策略实际拦截效果、其他浏览器/沙箱/预览数据，也未替换或关闭 CDN 脚本。
+  - 独立公开公告 [GHSA-wgrm-67xf-hhpq](https://github.com/mozilla/pdf.js/security/advisories/GHSA-wgrm-67xf-hhpq) 说明旧版 PDF.js 的动态求值存在风险；**本次未证明 Claude 的具体配置或存在漏洞，未进行漏洞测试，不打包旧版依赖，无新域名**。26 类目标未完成。
+
+- GitHub Actions 第 38 次运行（47599703008）发布 [v1.9.59](https://github.com/pf-sjtu/claude-privacy-android/releases/tag/v1.9.59)，标签指向 0f94a90d437b64b41fe35090bae71156ef87b38b。下载包 SHA-256 为 6045da1475fef22abae827682bfb8ec7f8c864856e4db17116aa0081cfbc7f1d，与随包一致。官方发布签名、自适应图标、仅 Claude 作用域及禁备份检查通过。ZTE 继续使用独立签名的本机 1.9.45。
